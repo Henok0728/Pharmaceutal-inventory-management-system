@@ -1,23 +1,26 @@
 package com.pharmacy.inventory.ui;
 
-import com.pharmacy.inventory.dao.*;
+import com.pharmacy.inventory.model.Batch;
+import com.pharmacy.inventory.model.SaleActivity;
+import com.pharmacy.inventory.service.BatchService;
 import com.pharmacy.inventory.service.EnvironmentService;
+import com.pharmacy.inventory.service.SalesService;
+
 import javax.swing.*;
 import javax.swing.border.TitledBorder;
 import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.DefaultTableModel;
 import java.awt.*;
+import java.util.List;
 
 public class HomePanel extends JPanel {
-    private final SalesDAO salesDAO;
-    private final ItemDAO itemDAO;
-    private final BatchDAO batchDAO;
+    private final SalesService salesService;
+    private final BatchService batchService;
     private Timer refreshTimer;
 
-    public HomePanel(SalesDAO salesDAO, ItemDAO itemDAO, BatchDAO batchDAO) {
-        this.salesDAO = salesDAO;
-        this.itemDAO = itemDAO;
-        this.batchDAO = batchDAO;
+    public HomePanel(SalesService salesService, BatchService batchService) {
+        this.salesService = salesService;
+        this.batchService = batchService;
 
         setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
         setBackground(new Color(245, 245, 245));
@@ -25,7 +28,6 @@ public class HomePanel extends JPanel {
 
         initializeUI();
 
-        // Auto-refresh UI every 5 seconds to update sensor data
         refreshTimer = new Timer(5000, e -> refreshData());
         refreshTimer.start();
     }
@@ -33,63 +35,84 @@ public class HomePanel extends JPanel {
     private void initializeUI() {
         this.removeAll();
 
-        // --- SECTION 1: SENSOR & BUSINESS KPI CARDS ---
-        // Expanded to 1 row, 6 columns to fit Temperature and Humidity
         JPanel kpiContainer = new JPanel(new GridLayout(1, 6, 10, 0));
         kpiContainer.setOpaque(false);
         kpiContainer.setMaximumSize(new Dimension(Integer.MAX_VALUE, 120));
 
-        // 1. Profit
-        double profit = salesDAO.getTodaysProfit();
+        double profit = salesService.getTodaysProfit();
         kpiContainer.add(createKpiCard("Today's Profit", String.format("%.2f ETB", profit), new Color(40, 167, 69)));
 
-        // 2. Revenue
-        double revenue = salesDAO.getTodaysSalesRevenue();
+        double revenue = salesService.getTodaysSalesRevenue();
         kpiContainer.add(createKpiCard("Today's Revenue", String.format("%.2f ETB", revenue), new Color(0, 123, 255)));
 
-        // 3. Expiry
-        int expiringCount = batchDAO.getExpiringBatchesModel().getRowCount();
-        kpiContainer.add(createKpiCard("Expiring Soon", expiringCount + " Batches", new Color(220, 53, 69)));
+        List<Batch> expiringBatches = batchService.getExpiringBatches();
+        kpiContainer.add(createKpiCard("Expiring Soon", expiringBatches.size() + " Batches", new Color(220, 53, 69)));
 
-        // 4. Low Stock
-        int lowStockCount = batchDAO.getLowStockBatchesModel().getRowCount();
-        kpiContainer.add(createKpiCard("Low Stock", lowStockCount + " Items", new Color(255, 193, 7)));
+        List<Batch> lowStockBatches = batchService.getLowStockBatches();
+        kpiContainer.add(createKpiCard("Low Stock", lowStockBatches.size() + " Items", new Color(255, 193, 7)));
 
-        // --- ARDUINO SENSOR DATA ---
+        boolean sensorConnected = EnvironmentService.isSensorConnected();
         double temp = EnvironmentService.getTemp();
         double hum = EnvironmentService.getHum();
 
-        // Color coding for temperature (Alert if > 25°C or < 15°C)
-        Color tempColor = (temp > 25.0 || temp < 15.0 && temp != 0) ? new Color(220, 53, 69) : new Color(40, 167, 69);
+        String tempText = sensorConnected ? String.format("%.1f °C", temp) : "Offline";
+        String humText = sensorConnected ? String.format("%.1f %%", hum) : "Offline";
+        Color tempColor = !sensorConnected
+                ? new Color(108, 117, 125)
+                : ((temp > 25.0 || temp < 15.0) ? new Color(220, 53, 69) : new Color(40, 167, 69));
 
-        // 5. Temperature Card
-        kpiContainer.add(createKpiCard("Warehouse Temp", String.format("%.1f °C", temp), tempColor));
-
-        // 6. Humidity Card
-        kpiContainer.add(createKpiCard("Humidity", String.format("%.1f %%", hum), new Color(23, 162, 184)));
+        kpiContainer.add(createKpiCard("Warehouse Temp", tempText, tempColor));
+        kpiContainer.add(createKpiCard("Humidity", humText, new Color(23, 162, 184)));
 
         add(kpiContainer);
         add(Box.createRigidArea(new Dimension(0, 15)));
 
-        // --- CRITICAL TEMPERATURE ALERT BAR ---
-        if (temp > 25.0) {
+        if (sensorConnected && temp > 25.0) {
             add(createAlertBar("CRITICAL TEMPERATURE ALERT: WAREHOUSE EXCEEDS 25°C - MEDICINE QUALITY AT RISK!"));
             add(Box.createRigidArea(new Dimension(0, 15)));
         }
 
-        // --- SECTION 2: ALERTS & ACTIVITY ---
-        add(createSectionPanel("Expiration Alerts (Within 30 days)", batchDAO.getExpiringBatchesModel()));
+        add(createSectionPanel("Expiration Alerts (Within 30 days)", toExpiringTableModel(expiringBatches)));
         add(Box.createRigidArea(new Dimension(0, 20)));
 
-        add(createSectionPanel("Reorder Alerts (Low Stock)", batchDAO.getLowStockBatchesModel()));
+        add(createSectionPanel("Reorder Alerts (Low Stock)", toLowStockTableModel(lowStockBatches)));
         add(Box.createRigidArea(new Dimension(0, 20)));
 
-        add(createSectionPanel("Today's Sales Activity", salesDAO.getTodaysSalesDetailsModel()));
+        add(createSectionPanel("Today's Sales Activity", toSalesActivityTableModel(salesService.getTodaysSalesDetails())));
 
         add(Box.createVerticalGlue());
 
         this.revalidate();
         this.repaint();
+    }
+
+    private DefaultTableModel toExpiringTableModel(List<Batch> batches) {
+        DefaultTableModel model = new DefaultTableModel(new String[]{"Item Name", "Batch #", "Expiry Date"}, 0);
+        for (Batch b : batches) {
+            model.addRow(new Object[]{b.getItemName(), b.getBatchNumber(), b.getExpirationDate()});
+        }
+        return model;
+    }
+
+    private DefaultTableModel toLowStockTableModel(List<Batch> batches) {
+        DefaultTableModel model = new DefaultTableModel(new String[]{"Item Name", "Batch #", "Qty Left"}, 0);
+        for (Batch b : batches) {
+            model.addRow(new Object[]{b.getItemName(), b.getBatchNumber(), b.getQuantityRemaining()});
+        }
+        return model;
+    }
+
+    private DefaultTableModel toSalesActivityTableModel(List<SaleActivity> activities) {
+        DefaultTableModel model = new DefaultTableModel(new String[]{"Time", "Item Name", "Qty", "Total Price"}, 0);
+        for (SaleActivity activity : activities) {
+            model.addRow(new Object[]{
+                    activity.getTime(),
+                    activity.getItemName(),
+                    activity.getQuantity(),
+                    "ETB " + String.format("%.2f", activity.getSubtotal())
+            });
+        }
+        return model;
     }
 
     private JPanel createKpiCard(String title, String value, Color accent) {

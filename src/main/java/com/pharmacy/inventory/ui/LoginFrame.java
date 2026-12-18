@@ -1,8 +1,9 @@
 package com.pharmacy.inventory.ui;
 
-import com.pharmacy.inventory.dao.UserDAO;
 import com.pharmacy.inventory.model.User;
+import com.pharmacy.inventory.service.UserService;
 import com.pharmacy.inventory.util.UserSession;
+
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import java.awt.*;
@@ -10,11 +11,11 @@ import java.awt.*;
 public class LoginFrame extends JFrame {
     private JTextField emailField = new JTextField();
     private JPasswordField passField = new JPasswordField();
-    private UserDAO userDAO;
-    private Inventory inventory;
+    private final UserService userService;
+    private final Inventory inventory;
 
-    public LoginFrame(UserDAO userDAO, Inventory inventory) {
-        this.userDAO = userDAO;
+    public LoginFrame(UserService userService, Inventory inventory) {
+        this.userService = userService;
         this.inventory = inventory;
 
         setTitle("Pharmacy Inventory Management System V1.5");
@@ -23,11 +24,9 @@ public class LoginFrame extends JFrame {
         setLocationRelativeTo(null);
         setResizable(false);
 
-        // Main Background
         JPanel mainPanel = new JPanel(new BorderLayout());
         mainPanel.setBackground(new Color(245, 247, 250));
 
-        // Header Panel (Blue Section)
         JPanel header = new JPanel();
         header.setBackground(new Color(41, 128, 185));
         header.setPreferredSize(new Dimension(0, 150));
@@ -37,7 +36,6 @@ public class LoginFrame extends JFrame {
         welcome.setFont(new Font("SansSerif", Font.BOLD, 19));
         header.add(welcome);
 
-        // Login Card
         JPanel card = new JPanel();
         card.setLayout(new BoxLayout(card, BoxLayout.Y_AXIS));
         card.setBackground(Color.WHITE);
@@ -73,8 +71,6 @@ public class LoginFrame extends JFrame {
         JLabel label = new JLabel(text);
         label.setFont(new Font("SansSerif", Font.BOLD, 12));
         label.setForeground(new Color(127, 140, 141));
-
-        // Forces the label to the far left of the card
         label.setAlignmentX(Component.LEFT_ALIGNMENT);
 
         panel.add(label);
@@ -83,10 +79,7 @@ public class LoginFrame extends JFrame {
 
     private void addStyledField(JPanel panel, JTextField field) {
         field.setMaximumSize(new Dimension(Integer.MAX_VALUE, 40));
-
-        // Forces the text field to align with the label's left edge
         field.setAlignmentX(Component.LEFT_ALIGNMENT);
-
         field.setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createLineBorder(new Color(209, 216, 224), 1),
                 BorderFactory.createEmptyBorder(5, 10, 5, 10)
@@ -97,7 +90,7 @@ public class LoginFrame extends JFrame {
     private void handleLogin() {
         String email = emailField.getText().trim();
         String pass = new String(passField.getPassword());
-        User user = userDAO.authenticate(email, pass);
+        User user = userService.authenticate(email, pass);
         if (user != null) {
             UserSession.login(user);
             inventory.prepareGUI();

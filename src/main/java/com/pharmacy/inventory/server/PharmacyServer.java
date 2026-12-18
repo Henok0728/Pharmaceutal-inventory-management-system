@@ -1,14 +1,13 @@
 package com.pharmacy.inventory.server;
 
-import com.pharmacy.inventory.dao.ItemDAO;
 import com.pharmacy.inventory.ui.Inventory;
 import com.pharmacy.inventory.ui.SalesPanel;
-import com.sun.net.httpserver.HttpServer;
-import com.sun.net.httpserver.HttpHandler;
+import com.pharmacy.inventory.util.UserSession;
 import com.sun.net.httpserver.HttpExchange;
-import org.springframework.stereotype.Component;
+import com.sun.net.httpserver.HttpHandler;
+import com.sun.net.httpserver.HttpServer;
 import jakarta.annotation.PostConstruct;
-import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Component;
 
 import javax.swing.*;
 import java.io.IOException;
@@ -18,10 +17,7 @@ import java.net.InetSocketAddress;
 @Component
 public class PharmacyServer {
 
-    @Autowired
-    private ItemDAO itemDAO;
-
-    private static SalesPanel salesPanel;
+    private static volatile SalesPanel salesPanel;
 
     public void setSalesPanel(SalesPanel panel) {
         PharmacyServer.salesPanel = panel;
@@ -35,7 +31,7 @@ public class PharmacyServer {
                 server.createContext("/api/scan", new ScanHandler());
                 server.setExecutor(null);
                 server.start();
-                System.out.println("Check 01");
+                System.out.println("Barcode scan server listening on port 8080");
             } catch (IOException e) {
                 System.err.println("Critical Error: Could not start server: " + e.getMessage());
             }
@@ -52,12 +48,15 @@ public class PharmacyServer {
             try {
                 if (query != null && query.contains("code=")) {
                     String barcode = query.split("code=")[1].split("&")[0];
-                    if (salesPanel != null) {
+                    if (salesPanel != null && UserSession.isLoggedIn()) {
                         SwingUtilities.invokeLater(() -> {
                             Inventory.showPage("Sales");
                             salesPanel.remoteBarcodeScanned(barcode);
                         });
                         response = "{\"status\":\"success\", \"barcode\":\"" + barcode + "\"}";
+                    } else if (!UserSession.isLoggedIn()) {
+                        response = "{\"status\":\"error\", \"message\":\"User not logged in\"}";
+                        statusCode = 401;
                     } else {
                         response = "{\"status\":\"error\", \"message\":\"Sales Panel not linked\"}";
                         statusCode = 500;

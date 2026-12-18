@@ -14,6 +14,8 @@ public class Item {
     private double retailPrice;
     private int reorderLevel;
     private boolean prescriptionRequired;
+    private int totalStock;
+    private String latestExpiry;
 
     public Item(){}
     public Item(String name, String genericName, String brandName, String barcode,
@@ -117,6 +119,22 @@ public class Item {
 
     public void setReorderLevel(int reorderLevel) {
         this.reorderLevel = reorderLevel;
+    }
+
+    public int getTotalStock() {
+        return totalStock;
+    }
+
+    public void setTotalStock(int totalStock) {
+        this.totalStock = totalStock;
+    }
+
+    public String getLatestExpiry() {
+        return latestExpiry;
+    }
+
+    public void setLatestExpiry(String latestExpiry) {
+        this.latestExpiry = latestExpiry;
     }
 
     @Override

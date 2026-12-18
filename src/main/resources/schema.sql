@@ -201,9 +201,9 @@ CREATE TABLE IF NOT EXISTS waste (
     );
 CREATE INDEX idx_waste_batch ON waste (batch_id);
 
--- 14. Initial Seed Users (for instant login on fresh database)
-INSERT IGNORE INTO users (name, email, password_hash, role) VALUES 
-('System Admin', 'admin@pharmacy.com', 'admin123', 'admin'),
-('Store Manager', 'manager@pharmacy.com', 'manager123', 'manager'),
-('Chief Pharmacist', 'pharmacist@pharmacy.com', 'pharmacist123', 'pharmacist'),
-('Counter Cashier', 'cashier@pharmacy.com', 'cashier123', 'cashier');
+-- 14. Initial Seed Users (BCrypt hashes for admin123, manager123, pharmacist123, cashier123)
+INSERT IGNORE INTO users (name, email, password_hash, role) VALUES
+('System Admin', 'admin@pharmacy.com', '$2a$10$TavlqnertMyBt4kT.oz1WOONqDvVAuqAuKWitU/M2WPlOLXu2tS3a', 'admin'),
+('Store Manager', 'manager@pharmacy.com', '$2a$10$1GplqeZTdN7uMXOusMpX1eywIghyIu/r45bj3B3OYDjFW7KC4uQ3O', 'manager'),
+('Chief Pharmacist', 'pharmacist@pharmacy.com', '$2a$10$/z4/zI3CHtht/mOnf7uqX.x0/ekTQtbO/HoLe.zZm1IjH2FieXJSW', 'pharmacist'),
+('Counter Cashier', 'cashier@pharmacy.com', '$2a$10$ZLJepbeQGD6ykWv2GxzRruw2RiKkR0hzB6aA/.1FGVdOlmWcGN7/G', 'cashier');

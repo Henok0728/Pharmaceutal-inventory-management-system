@@ -1,23 +1,27 @@
 package com.pharmacy.inventory.ui;
 
-import com.pharmacy.inventory.dao.*;
 import com.pharmacy.inventory.model.Customer;
+import com.pharmacy.inventory.model.Item;
+import com.pharmacy.inventory.server.PharmacyServer;
+import com.pharmacy.inventory.service.*;
 import com.pharmacy.inventory.util.UserSession;
 
 import javax.swing.*;
-import javax.swing.border.*;
+import javax.swing.border.LineBorder;
+import javax.swing.border.TitledBorder;
 import javax.swing.event.TableModelEvent;
-import javax.swing.table.*;
+import javax.swing.table.DefaultTableCellRenderer;
+import javax.swing.table.DefaultTableModel;
 import java.awt.*;
-import java.util.List;
-import java.util.Date;
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.List;
 
 public class SalesPanel extends JPanel {
-    private final SalesDAO salesDAO;
-    private final ItemDAO itemDAO;
-    private final CustomerDAO customerDAO;
-    private final AuditDAO auditDAO;
+    private final SalesService salesService;
+    private final ItemService itemService;
+    private final CustomerService customerService;
 
     private JTable cartTable;
     private DefaultTableModel cartModel;
@@ -26,7 +30,6 @@ public class SalesPanel extends JPanel {
     private JComboBox<String> paymentMethodCombo = new JComboBox<>(new String[]{"cash", "card", "insurance"});
     private JComboBox<Customer> customerCombo = new JComboBox<>();
 
-    // UI Constants
     private final Color PRIMARY_COLOR = new Color(41, 128, 185);
     private final Color SUCCESS_COLOR = new Color(39, 174, 96);
     private final Color DANGER_COLOR = new Color(192, 57, 43);
@@ -34,11 +37,17 @@ public class SalesPanel extends JPanel {
 
     private double grandTotal = 0.0;
 
-    public SalesPanel(SalesDAO salesDAO, ItemDAO itemDAO, CustomerDAO customerDAO, AuditDAO auditDAO) {
-        this.salesDAO = salesDAO;
-        this.itemDAO = itemDAO;
-        this.customerDAO = customerDAO;
-        this.auditDAO = auditDAO;
+    public SalesPanel(SalesService salesService,
+                      ItemService itemService,
+                      CustomerService customerService,
+                      PharmacyServer pharmacyServer) {
+        this.salesService = salesService;
+        this.itemService = itemService;
+        this.customerService = customerService;
+
+        if (pharmacyServer != null) {
+            pharmacyServer.setSalesPanel(this);
+        }
 
         initLayout();
         loadCustomers();
@@ -58,7 +67,6 @@ public class SalesPanel extends JPanel {
         JPanel header = new JPanel(new GridLayout(1, 2, 20, 0));
         header.setOpaque(false);
 
-        // Search Section
         JPanel searchBox = new JPanel(new BorderLayout(10, 10));
         searchBox.setBackground(Color.WHITE);
         searchBox.setBorder(new TitledBorder(new LineBorder(PRIMARY_COLOR), " 1. Scan or Search Product "));
@@ -69,7 +77,6 @@ public class SalesPanel extends JPanel {
         barcodeSearchF.addActionListener(e -> processSearch());
         searchBox.add(barcodeSearchF, BorderLayout.CENTER);
 
-        // Customer Section
         JPanel customerBox = new JPanel(new BorderLayout(10, 10));
         customerBox.setBackground(Color.WHITE);
         customerBox.setBorder(new TitledBorder(new LineBorder(PRIMARY_COLOR), " 2. Patient / Customer "));
@@ -101,7 +108,7 @@ public class SalesPanel extends JPanel {
         String[] cols = {"Item ID", "Product Name", "Qty", "Unit Price", "Subtotal", "Max Stock"};
         cartModel = new DefaultTableModel(cols, 0) {
             @Override
-            public boolean isCellEditable(int r, int c) { return c == 2; } // Only Qty can be edited
+            public boolean isCellEditable(int r, int c) { return c == 2; }
         };
 
         cartTable = new JTable(cartModel);
@@ -147,20 +154,17 @@ public class SalesPanel extends JPanel {
         gbc.fill = GridBagConstraints.HORIZONTAL;
         gbc.weightx = 1.0;
 
-
         JLabel title = new JLabel("CHECKOUT SUMMARY");
         title.setFont(new Font("SansSerif", Font.BOLD, 18));
         title.setHorizontalAlignment(SwingConstants.CENTER);
         gbc.gridy = 0; gbc.insets = new Insets(0, 0, 40, 0);
         side.add(title, gbc);
 
-
         JLabel totalHeader = new JLabel("TOTAL");
         totalHeader.setFont(new Font("SansSerif", Font.BOLD, 14));
         totalHeader.setHorizontalAlignment(SwingConstants.CENTER);
         gbc.gridy = 1; gbc.insets = new Insets(0, 0, 10, 0);
         side.add(totalHeader, gbc);
-
 
         totalLabel.setFont(new Font("Monospaced", Font.BOLD, 36));
         totalLabel.setForeground(SUCCESS_COLOR);
@@ -172,7 +176,6 @@ public class SalesPanel extends JPanel {
         gbc.gridy = 2; gbc.insets = new Insets(0, 0, 40, 0);
         side.add(totalLabel, gbc);
 
-        // Payment mode header
         JLabel payHeader = new JLabel("PAYMENT MODE");
         payHeader.setFont(new Font("SansSerif", Font.BOLD, 14));
         payHeader.setHorizontalAlignment(SwingConstants.CENTER);
@@ -184,17 +187,15 @@ public class SalesPanel extends JPanel {
         gbc.gridy = 4; gbc.insets = new Insets(0, 0, 40, 0);
         side.add(paymentMethodCombo, gbc);
 
-        // Spacer to push button down
         gbc.gridy = 5; gbc.weighty = 1.0;
         side.add(Box.createVerticalGlue(), gbc);
 
-        // Checkout button
         JButton checkoutBtn = new JButton("CONFIRM SALE");
         checkoutBtn.setBackground(SUCCESS_COLOR);
         checkoutBtn.setForeground(Color.WHITE);
         checkoutBtn.setFont(new Font("SansSerif", Font.BOLD, 22));
         checkoutBtn.setPreferredSize(new Dimension(280, 80));
-        checkoutBtn.addActionListener(e -> performCheckout()); // Button Listener
+        checkoutBtn.addActionListener(e -> performCheckout());
         gbc.gridy = 6; gbc.weighty = 0; gbc.insets = new Insets(20, 0, 0, 0);
         side.add(checkoutBtn, gbc);
 
@@ -210,16 +211,30 @@ public class SalesPanel extends JPanel {
         int confirm = JOptionPane.showConfirmDialog(this, "Process sale for " + selected + "?", "Confirm", JOptionPane.YES_NO_OPTION);
         if (confirm != JOptionPane.YES_OPTION) return;
 
-        if (salesDAO.executeSale(selected.getCustomerId(), cartModel, paymentMethod, grandTotal)) {
-            auditDAO.log("SALE_COMPLETED", "sales", null);
+        List<SaleCommand.SaleLine> lines = new ArrayList<>();
+        for (int i = 0; i < cartModel.getRowCount(); i++) {
+            int itemId = (int) cartModel.getValueAt(i, 0);
+            int qty = Integer.parseInt(cartModel.getValueAt(i, 2).toString());
+            double unitPrice = Double.parseDouble(cartModel.getValueAt(i, 3).toString());
+            lines.add(new SaleCommand.SaleLine(itemId, qty, unitPrice));
+        }
 
-            printReceipt(selected.toString(), cartModel, grandTotal, paymentMethod);
+        Long customerId = (selected != null && selected.getCustomerId() > 0) ? selected.getCustomerId() : null;
+        SaleCommand command = new SaleCommand(customerId, paymentMethod, lines);
 
-            JOptionPane.showMessageDialog(this, "Sale Completed Successfully!");
+        try {
+            SaleResult result = salesService.executeSale(command);
+            printReceipt(String.valueOf(selected), cartModel, result.totalAmount(), paymentMethod);
+
+            JOptionPane.showMessageDialog(this, "Sale #" + result.saleId() + " Completed Successfully!");
             cartModel.setRowCount(0);
             calculateTotal();
-        } else {
-            JOptionPane.showMessageDialog(this, "Transaction failed: Check stock availability.");
+        } catch (InsufficientStockException ex) {
+            JOptionPane.showMessageDialog(this, "Transaction failed: " + ex.getMessage(), "Stock Error", JOptionPane.WARNING_MESSAGE);
+        } catch (AuthorizationException ex) {
+            JOptionPane.showMessageDialog(this, ex.getMessage(), "Unauthorized", JOptionPane.ERROR_MESSAGE);
+        } catch (Exception ex) {
+            JOptionPane.showMessageDialog(this, "Transaction failed: " + ex.getMessage(), "Error", JOptionPane.ERROR_MESSAGE);
         }
     }
 
@@ -334,13 +349,16 @@ public class SalesPanel extends JPanel {
     private void processSearch() {
         String input = barcodeSearchF.getText().trim();
         if (input.isEmpty()) return;
-        DefaultTableModel res = itemDAO.searchItems(input);
-        if (res.getRowCount() == 0) JOptionPane.showMessageDialog(this, "Product not found.");
-        else if (res.getRowCount() == 1) addResultToCart(res, 0);
-        else showSelectionDialog(res);
+        List<Item> matches = itemService.searchItems(input);
+        if (matches.isEmpty()) {
+            JOptionPane.showMessageDialog(this, "Product not found.");
+        } else if (matches.size() == 1) {
+            addItemToCart(matches.get(0));
+        } else {
+            showSelectionDialog(matches);
+        }
         barcodeSearchF.setText("");
     }
-
 
     public void remoteBarcodeScanned(String code) {
         if (code == null || code.isEmpty()) return;
@@ -353,16 +371,15 @@ public class SalesPanel extends JPanel {
             if (window != null) {
                 window.toFront();
             }
-
             System.out.println("Barcode Processed: " + cleanBarcode);
         });
     }
 
-    private void addResultToCart(DefaultTableModel res, int row) {
-        int id = (int) res.getValueAt(row, 0);
-        String name = res.getValueAt(row, 1).toString();
-        double price = Double.parseDouble(res.getValueAt(row, 4).toString());
-        int stock = Integer.parseInt(res.getValueAt(row, 5).toString());
+    private void addItemToCart(Item item) {
+        int id = item.getItem_id();
+        String name = item.getName();
+        double price = item.getRetailPrice();
+        int stock = item.getTotalStock();
 
         if (stock <= 0) {
             JOptionPane.showMessageDialog(this, "Out of stock!");
@@ -381,11 +398,26 @@ public class SalesPanel extends JPanel {
         calculateTotal();
     }
 
-    private void showSelectionDialog(DefaultTableModel res) {
-        JTable t = new JTable(res);
+    private void showSelectionDialog(List<Item> items) {
+        String[] columnNames = {"ID", "Product Name", "Brand", "Category", "Price (ETB)", "Stock", "Expiry", "Rx"};
+        DefaultTableModel model = new DefaultTableModel(columnNames, 0);
+        for (Item item : items) {
+            model.addRow(new Object[]{
+                    item.getItem_id(),
+                    item.getName(),
+                    item.getBrandName(),
+                    item.getCategory(),
+                    item.getRetailPrice(),
+                    item.getTotalStock(),
+                    item.getLatestExpiry(),
+                    item.isPrescriptionRequired() ? "YES" : "NO"
+            });
+        }
+        JTable t = new JTable(model);
         t.setRowHeight(30);
-        if (JOptionPane.showConfirmDialog(this, new JScrollPane(t), "Select Product", JOptionPane.OK_CANCEL_OPTION) == JOptionPane.OK_OPTION && t.getSelectedRow() != -1)
-            addResultToCart(res, t.getSelectedRow());
+        if (JOptionPane.showConfirmDialog(this, new JScrollPane(t), "Select Product", JOptionPane.OK_CANCEL_OPTION) == JOptionPane.OK_OPTION && t.getSelectedRow() != -1) {
+            addItemToCart(items.get(t.getSelectedRow()));
+        }
     }
 
     private void loadCustomers() {
@@ -395,7 +427,7 @@ public class SalesPanel extends JPanel {
         walkIn.setFirstName("Walk-in Customer");
         walkIn.setLastName("");
         customerCombo.addItem(walkIn);
-        customerDAO.getAllCustomers().forEach(customerCombo::addItem);
+        customerService.getAllCustomers().forEach(customerCombo::addItem);
         customerCombo.setSelectedIndex(0);
     }
 
@@ -407,7 +439,10 @@ public class SalesPanel extends JPanel {
             c.setFirstName(fName.getText());
             c.setLastName(lName.getText());
             c.setMedicalRecordNumber(mrn.getText());
-            if (customerDAO.saveCustomer(c)) { loadCustomers(); customerCombo.setSelectedItem(c); }
+            if (customerService.saveCustomer(c)) {
+                loadCustomers();
+                customerCombo.setSelectedItem(c);
+            }
         }
     }
 }

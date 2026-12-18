@@ -1,6 +1,9 @@
 package com.pharmacy.inventory.ui;
 
-import com.pharmacy.inventory.dao.ReportDAO;
+import com.pharmacy.inventory.model.PurchaseSummary;
+import com.pharmacy.inventory.model.Sale;
+import com.pharmacy.inventory.service.ReportService;
+
 import javax.swing.*;
 import javax.swing.table.DefaultTableModel;
 import java.awt.*;
@@ -8,12 +11,12 @@ import java.util.List;
 import java.util.Map;
 
 public class ReportPanel extends JPanel {
-    private final ReportDAO reportDAO;
+    private final ReportService reportService;
     private JPanel cardsPanel;
     private DefaultTableModel salesModel, purchaseModel;
 
-    public ReportPanel(ReportDAO reportDAO) {
-        this.reportDAO = reportDAO;
+    public ReportPanel(ReportService reportService) {
+        this.reportService = reportService;
         setLayout(new BorderLayout(20, 20));
         setBackground(new Color(245, 246, 250));
         setBorder(BorderFactory.createEmptyBorder(25, 25, 25, 25));
@@ -44,7 +47,7 @@ public class ReportPanel extends JPanel {
 
         JTable table = new JTable(model);
         table.setRowHeight(30);
-        table.setEnabled(false); // Make table read-only
+        table.setEnabled(false);
         JScrollPane sp = new JScrollPane(table);
         sp.setBorder(BorderFactory.createLineBorder(Color.LIGHT_GRAY));
 
@@ -55,23 +58,27 @@ public class ReportPanel extends JPanel {
 
     public void refreshData() {
         cardsPanel.removeAll();
-        Map<String, Double> stats = reportDAO.getFinancialSummary();
+        Map<String, Double> stats = reportService.getFinancialSummary();
 
         cardsPanel.add(createStatCard("REVENUE", stats.get("REVENUE"), new Color(41, 128, 185)));
         cardsPanel.add(createStatCard("EXPENSES (COGS)", stats.get("COGS"), new Color(230, 126, 34)));
         cardsPanel.add(createStatCard("WASTE LOSS", stats.get("WASTE"), new Color(192, 57, 43)));
         cardsPanel.add(createStatCard("NET PROFIT", stats.get("PROFIT"), new Color(39, 174, 96)));
 
-        updateTableModel(salesModel, reportDAO.getRecentSalesSummary());
-        updateTableModel(purchaseModel, reportDAO.getRecentPurchasesSummary());
+        salesModel.setRowCount(0);
+        List<Sale> recentSales = reportService.getRecentSalesSummary();
+        for (Sale s : recentSales) {
+            salesModel.addRow(new Object[]{s.getSaleDate(), s.getCustomerName(), s.getPaymentMethod(), s.getTotalAmount()});
+        }
+
+        purchaseModel.setRowCount(0);
+        List<PurchaseSummary> recentPurchases = reportService.getRecentPurchasesSummary();
+        for (PurchaseSummary p : recentPurchases) {
+            purchaseModel.addRow(new Object[]{p.getReceivedDate(), p.getItemName(), p.getBatchNumber(), p.getTotalCost()});
+        }
 
         cardsPanel.revalidate();
         cardsPanel.repaint();
-    }
-
-    private void updateTableModel(DefaultTableModel model, List<Object[]> data) {
-        model.setRowCount(0);
-        for (Object[] row : data) model.addRow(row);
     }
 
     private JPanel createStatCard(String title, Double val, Color color) {

@@ -1,26 +1,28 @@
 package com.pharmacy.inventory.ui;
 
-import com.pharmacy.inventory.dao.SalesDAO;
+import com.pharmacy.inventory.model.Sale;
+import com.pharmacy.inventory.model.SaleItem;
+import com.pharmacy.inventory.service.SalesService;
 
 import javax.swing.*;
 import javax.swing.border.TitledBorder;
 import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.DefaultTableModel;
 import java.awt.*;
+import java.util.List;
 
 public class SalesHistoryPanel extends JPanel {
-    private final SalesDAO salesDAO;
+    private final SalesService salesService;
     private JTable masterTable;
     private JTable detailTable;
     private DefaultTableModel detailModel;
 
-    public SalesHistoryPanel(SalesDAO salesDAO) {
-        this.salesDAO = salesDAO;
+    public SalesHistoryPanel(SalesService salesService) {
+        this.salesService = salesService;
         setLayout(new BorderLayout(10, 10));
         setBorder(BorderFactory.createEmptyBorder(15, 15, 15, 15));
         setBackground(new Color(240, 242, 245));
 
-        // --- HEADER SECTION ---
         JPanel header = new JPanel(new BorderLayout());
         header.setOpaque(false);
 
@@ -41,13 +43,12 @@ public class SalesHistoryPanel extends JPanel {
         header.add(title, BorderLayout.WEST);
         header.add(actionPanel, BorderLayout.EAST);
 
-        // --- TABLES SETUP ---
         masterTable = new JTable();
         masterTable.setRowHeight(35);
         masterTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         setupMasterTableAppearance();
 
-        String[] detailCols = {"Item Name", "Qty", "Price", "Subtotal"};
+        String[] detailCols = {"Item Name", "Quantity", "Unit Price", "Subtotal"};
         detailModel = new DefaultTableModel(detailCols, 0) {
             @Override
             public boolean isCellEditable(int row, int col) { return false; }
@@ -55,7 +56,6 @@ public class SalesHistoryPanel extends JPanel {
         detailTable = new JTable(detailModel);
         detailTable.setRowHeight(30);
 
-        // --- LAYOUT ---
         JSplitPane splitPane = new JSplitPane(JSplitPane.VERTICAL_SPLIT,
                 createViewPanel(masterTable, "Transaction Logs (Recent First)"),
                 createViewPanel(detailTable, "Items in Selected Transaction"));
@@ -65,7 +65,6 @@ public class SalesHistoryPanel extends JPanel {
         add(header, BorderLayout.NORTH);
         add(splitPane, BorderLayout.CENTER);
 
-        // --- LISTENERS ---
         refreshBtn.addActionListener(e -> refreshData());
 
         voidBtn.addActionListener(e -> {
@@ -88,16 +87,16 @@ public class SalesHistoryPanel extends JPanel {
                     "Confirm Transaction Void", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
 
             if (confirm == JOptionPane.YES_OPTION) {
-                if (salesDAO.voidSale(saleId)) {
+                try {
+                    salesService.voidSale(saleId);
                     JOptionPane.showMessageDialog(this, "Sale #" + saleId + " has been voided and stock returned.");
                     refreshData();
-                } else {
-                    JOptionPane.showMessageDialog(this, "Critical error during voiding process.");
+                } catch (Exception ex) {
+                    JOptionPane.showMessageDialog(this, "Error voiding sale: " + ex.getMessage(), "Error", JOptionPane.ERROR_MESSAGE);
                 }
             }
         });
 
-        // Click a sale to see its items
         masterTable.getSelectionModel().addListSelectionListener(e -> {
             if (!e.getValueIsAdjusting() && masterTable.getSelectedRow() != -1) {
                 int saleId = (int) masterTable.getValueAt(masterTable.getSelectedRow(), 0);
@@ -116,28 +115,53 @@ public class SalesHistoryPanel extends JPanel {
     }
 
     public void refreshData() {
-        masterTable.setModel(salesDAO.getSalesHistory());
+        String[] columns = {"Sale ID", "Date", "Customer", "Total (ETB)", "Payment Status", "Discount"};
+        DefaultTableModel model = new DefaultTableModel(columns, 0) {
+            @Override
+            public boolean isCellEditable(int row, int col) { return false; }
+        };
+        List<Sale> sales = salesService.getSalesHistory();
+        for (Sale s : sales) {
+            model.addRow(new Object[]{
+                    s.getSaleId(),
+                    s.getSaleDate(),
+                    s.getCustomerName(),
+                    s.getTotalAmount(),
+                    s.getPaymentStatus(),
+                    s.getDiscount()
+            });
+        }
+        masterTable.setModel(model);
         setupMasterTableAppearance();
         detailModel.setRowCount(0);
+        detailTable.setModel(detailModel);
     }
 
     private void loadSaleDetails(int saleId) {
-        detailTable.setModel(salesDAO.getSaleItems(saleId));
+        detailModel.setRowCount(0);
+        List<SaleItem> items = salesService.getSaleItems(saleId);
+        for (SaleItem item : items) {
+            detailModel.addRow(new Object[]{
+                    item.getItemName(),
+                    item.getQuantity(),
+                    item.getUnitPrice(),
+                    item.getSubtotal()
+            });
+        }
+        detailTable.setModel(detailModel);
     }
 
     private void setupMasterTableAppearance() {
-
         masterTable.setDefaultRenderer(Object.class, new DefaultTableCellRenderer() {
             @Override
             public Component getTableCellRendererComponent(JTable t, Object v, boolean isS, boolean hasF, int r, int c) {
                 Component comp = super.getTableCellRendererComponent(t, v, isS, hasF, r, c);
-
-
-                String method = t.getValueAt(r, 4).toString();
+                Object statusObj = t.getValueAt(r, 4);
+                String method = statusObj != null ? statusObj.toString() : "";
 
                 if ("VOIDED".equalsIgnoreCase(method)) {
                     comp.setForeground(Color.LIGHT_GRAY);
-                    if (!isS) comp.setBackground(new Color(255, 240, 240)); // Pale red background
+                    if (!isS) comp.setBackground(new Color(255, 240, 240));
                 } else {
                     comp.setForeground(Color.BLACK);
                     if (!isS) comp.setBackground(Color.WHITE);

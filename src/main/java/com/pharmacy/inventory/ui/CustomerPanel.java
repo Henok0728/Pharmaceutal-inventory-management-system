@@ -1,7 +1,7 @@
 package com.pharmacy.inventory.ui;
 
-import com.pharmacy.inventory.dao.CustomerDAO;
 import com.pharmacy.inventory.model.Customer;
+import com.pharmacy.inventory.service.CustomerService;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
@@ -10,19 +10,18 @@ import java.awt.*;
 import java.util.List;
 
 public class CustomerPanel extends JPanel {
-    private final CustomerDAO customerDAO;
+    private final CustomerService customerService;
     private JTable customerTable;
     private DefaultTableModel tableModel;
     private JTextField searchField = new JTextField(20);
 
-    public CustomerPanel(CustomerDAO customerDAO) {
-        this.customerDAO = customerDAO;
+    public CustomerPanel(CustomerService customerService) {
+        this.customerService = customerService;
 
         setLayout(new BorderLayout(15, 15));
         setBackground(new Color(245, 246, 250));
         setBorder(new EmptyBorder(20, 20, 20, 20));
 
-        // --- HEADER SECTION ---
         JPanel headerPanel = new JPanel(new BorderLayout());
         headerPanel.setOpaque(false);
 
@@ -30,7 +29,6 @@ public class CustomerPanel extends JPanel {
         titleLabel.setFont(new Font("SansSerif", Font.BOLD, 24));
         headerPanel.add(titleLabel, BorderLayout.WEST);
 
-        // Search and Actions
         JPanel actionPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT));
         actionPanel.setOpaque(false);
 
@@ -52,7 +50,6 @@ public class CustomerPanel extends JPanel {
 
         headerPanel.add(actionPanel, BorderLayout.SOUTH);
 
-        // --- TABLE SECTION ---
         String[] columns = {"ID", "First Name", "Last Name", "MRN (Medical Record #)", "Phone", "Email"};
         tableModel = new DefaultTableModel(columns, 0) {
             @Override
@@ -68,24 +65,21 @@ public class CustomerPanel extends JPanel {
         JScrollPane scrollPane = new JScrollPane(customerTable);
         scrollPane.setBorder(BorderFactory.createLineBorder(new Color(220, 221, 225)));
 
-        // --- LAYOUT ASSEMBLY ---
         add(headerPanel, BorderLayout.NORTH);
         add(scrollPane, BorderLayout.CENTER);
 
-        // --- LISTENERS ---
         refreshBtn.addActionListener(e -> loadData());
         searchBtn.addActionListener(e -> performSearch());
         searchField.addActionListener(e -> performSearch());
         addBtn.addActionListener(e -> showAddCustomerDialog());
 
-        loadData(); // Initial load
+        loadData();
     }
 
     public void loadData() {
         tableModel.setRowCount(0);
-        List<Customer> customers = customerDAO.getAllCustomers();
+        List<Customer> customers = customerService.getAllCustomers();
         for (Customer c : customers) {
-            // We skip ID 0 (Walk-in) to keep the management panel for real patients
             if (c.getCustomerId() > 0) {
                 tableModel.addRow(new Object[]{
                         c.getCustomerId(),
@@ -99,7 +93,6 @@ public class CustomerPanel extends JPanel {
         }
     }
 
-
     public void refreshData() {
         loadData();
     }
@@ -112,7 +105,7 @@ public class CustomerPanel extends JPanel {
         }
 
         tableModel.setRowCount(0);
-        List<Customer> customers = customerDAO.getAllCustomers();
+        List<Customer> customers = customerService.getAllCustomers();
         for (Customer c : customers) {
             boolean matches = (c.getFirstName() != null && c.getFirstName().toLowerCase().contains(query)) ||
                     (c.getLastName() != null && c.getLastName().toLowerCase().contains(query)) ||
@@ -151,7 +144,7 @@ public class CustomerPanel extends JPanel {
             c.setEmail(email.getText().trim());
             c.setMedicalRecordNumber(mrn.getText().trim());
 
-            if (customerDAO.saveCustomer(c)) {
+            if (customerService.saveCustomer(c)) {
                 JOptionPane.showMessageDialog(this, "Patient Registered Successfully.");
                 loadData();
             } else {

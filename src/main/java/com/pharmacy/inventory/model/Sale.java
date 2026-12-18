@@ -10,6 +10,8 @@ public class Sale {
     private double discount;
     private String paymentMethod;
     private LocalDateTime saleDate;
+    private String customerName;
+    private String paymentStatus;
 
     public Sale() {
     }
@@ -70,5 +72,21 @@ public class Sale {
 
     public void setSaleDate(LocalDateTime saleDate) {
         this.saleDate = saleDate;
+    }
+
+    public String getCustomerName() {
+        return customerName;
+    }
+
+    public void setCustomerName(String customerName) {
+        this.customerName = customerName;
+    }
+
+    public String getPaymentStatus() {
+        return paymentStatus;
+    }
+
+    public void setPaymentStatus(String paymentStatus) {
+        this.paymentStatus = paymentStatus;
     }
 }

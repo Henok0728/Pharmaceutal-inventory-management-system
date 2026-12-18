@@ -1,21 +1,22 @@
 package com.pharmacy.inventory.ui;
 
-import com.pharmacy.inventory.dao.ItemDAO;
-import com.pharmacy.inventory.dao.AuditDAO;
 import com.pharmacy.inventory.model.Item;
+import com.pharmacy.inventory.service.ItemService;
 import com.pharmacy.inventory.util.UserSession;
+
 import javax.swing.*;
-import javax.swing.event.*;
 import javax.swing.border.TitledBorder;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
 import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.DefaultTableModel;
 import javax.swing.table.TableRowSorter;
 import java.awt.*;
+import java.util.List;
 
 public class ProductsPanel extends JPanel {
 
-    private final ItemDAO itemDAO;
-    private final AuditDAO auditDAO;
+    private final ItemService itemService;
 
     private JTable table;
     private DefaultTableModel tableModel;
@@ -30,9 +31,8 @@ public class ProductsPanel extends JPanel {
     });
     private final JCheckBox prescriptionCheck = new JCheckBox("Prescription Required");
 
-    public ProductsPanel(ItemDAO itemDAO, AuditDAO auditDAO) {
-        this.itemDAO = itemDAO;
-        this.auditDAO = auditDAO;
+    public ProductsPanel(ItemService itemService) {
+        this.itemService = itemService;
 
         setLayout(new BorderLayout(15, 15));
         setBackground(new Color(245, 245, 245));
@@ -62,11 +62,34 @@ public class ProductsPanel extends JPanel {
         table.setSelectionBackground(new Color(232, 242, 255));
         table.setSelectionForeground(Color.BLACK);
 
+        table.getSelectionModel().addListSelectionListener(e -> {
+            if (!e.getValueIsAdjusting() && table.getSelectedRow() != -1 && tableModel != null) {
+                int r = table.convertRowIndexToModel(table.getSelectedRow());
+                selectedItemId = (Integer) tableModel.getValueAt(r, 0);
+                nameF.setText(val(r, 1));
+                genericF.setText(val(r, 2));
+                brandF.setText(val(r, 3));
+                barcodeF.setText(val(r, 4));
+                categoryCombo.setSelectedItem(val(r, 5));
+                dosageF.setText(val(r, 6));
+                strengthF.setText(val(r, 7));
+                priceF.setText(val(r, 8));
+                reorderF.setText(val(r, 9));
+
+                if (tableModel.getColumnCount() > 10) {
+                    Object rxValue = tableModel.getValueAt(r, 10);
+                    boolean isRx = rxValue != null && (rxValue.toString().equals("1") || rxValue.toString().equalsIgnoreCase("true"));
+                    prescriptionCheck.setSelected(isRx);
+                }
+            }
+        });
+
         loadTableData();
         JScrollPane scrollPane = new JScrollPane(table);
         scrollPane.setBorder(BorderFactory.createLineBorder(new Color(210, 210, 210)));
         scrollPane.getViewport().setBackground(Color.WHITE);
 
+        // UI convenience only; ItemService enforces admin/manager role on mutations.
         if (isAdmin) {
             add(createEntryForm(), BorderLayout.EAST);
         }
@@ -75,7 +98,7 @@ public class ProductsPanel extends JPanel {
         actionPanel.setOpaque(false);
 
         JButton viewInventoryBtn = new JButton("📊 VIEW STOCK & BATCH HISTORY");
-        viewInventoryBtn.setBackground(new Color(41, 128, 185)); // Professional Blue
+        viewInventoryBtn.setBackground(new Color(41, 128, 185));
         viewInventoryBtn.setForeground(Color.WHITE);
         viewInventoryBtn.setFont(new Font("SansSerif", Font.BOLD, 13));
         viewInventoryBtn.setPreferredSize(new Dimension(300, 45));
@@ -99,7 +122,7 @@ public class ProductsPanel extends JPanel {
 
     private JPanel createEntryForm() {
         JPanel panel = new JPanel(new GridBagLayout());
-        panel.setPreferredSize(new Dimension(380, 0)); // Slightly wider for 2x2 buttons
+        panel.setPreferredSize(new Dimension(380, 0));
         panel.setBorder(new TitledBorder("Manage Product Specifications"));
         panel.setBackground(Color.WHITE);
         GridBagConstraints gbc = new GridBagConstraints();
@@ -178,13 +201,11 @@ public class ProductsPanel extends JPanel {
             item.setPrescriptionRequired(prescriptionCheck.isSelected());
 
             if (isNew) {
-                itemDAO.addItem(item);
-                auditDAO.log("REGISTER_NEW_ITEM", "items", null);
+                itemService.addItem(item);
                 JOptionPane.showMessageDialog(this, "Item added to system!");
             } else if (selectedItemId != null) {
                 item.setItem_id(selectedItemId);
-                itemDAO.updateItem(item);
-                auditDAO.log("UPDATE_ITEM_SPECS", "items", selectedItemId);
+                itemService.updateItem(item);
                 JOptionPane.showMessageDialog(this, "Item updated!");
             }
             loadTableData();
@@ -195,31 +216,35 @@ public class ProductsPanel extends JPanel {
     }
 
     public void loadTableData() {
-        tableModel = itemDAO.getAllItems();
+        String[] cols = {
+                "item_id", "name", "generic_name", "brand_name", "barcode",
+                "category", "dosage_form", "strength", "retail_price",
+                "reorder_level", "prescription_required", "total_stock"
+        };
+        DefaultTableModel model = new DefaultTableModel(cols, 0) {
+            @Override
+            public boolean isCellEditable(int row, int column) { return false; }
+        };
+        List<Item> items = itemService.getAllItems();
+        for (Item item : items) {
+            model.addRow(new Object[]{
+                    item.getItem_id(),
+                    item.getName(),
+                    item.getGenericName(),
+                    item.getBrandName(),
+                    item.getBarcode(),
+                    item.getCategory(),
+                    item.getDosageForm(),
+                    item.getStrength(),
+                    item.getRetailPrice(),
+                    item.getReorderLevel(),
+                    item.isPrescriptionRequired(),
+                    item.getTotalStock()
+            });
+        }
+        tableModel = model;
         table.setModel(tableModel);
         table.setDefaultRenderer(Object.class, new ProductRenderer());
-
-        table.getSelectionModel().addListSelectionListener(e -> {
-            if (!e.getValueIsAdjusting() && table.getSelectedRow() != -1) {
-                int r = table.convertRowIndexToModel(table.getSelectedRow());
-                selectedItemId = (Integer) tableModel.getValueAt(r, 0);
-                nameF.setText(val(r, 1));
-                genericF.setText(val(r, 2));
-                brandF.setText(val(r, 3));
-                barcodeF.setText(val(r, 4));
-                categoryCombo.setSelectedItem(val(r, 5));
-                dosageF.setText(val(r, 6));
-                strengthF.setText(val(r, 7));
-                priceF.setText(val(r, 8));
-                reorderF.setText(val(r, 9));
-
-                if (tableModel.getColumnCount() > 10) {
-                    Object rxValue = tableModel.getValueAt(r, 10);
-                    boolean isRx = rxValue != null && (rxValue.toString().equals("1") || rxValue.toString().equalsIgnoreCase("true"));
-                    prescriptionCheck.setSelected(isRx);
-                }
-            }
-        });
     }
 
     private String val(int row, int col) {
@@ -232,10 +257,13 @@ public class ProductsPanel extends JPanel {
         if (selectedItemId == null) return;
         int confirm = JOptionPane.showConfirmDialog(this, "Delete item?", "Confirm", JOptionPane.YES_NO_OPTION);
         if (confirm == JOptionPane.YES_OPTION) {
-            itemDAO.removeItem(selectedItemId);
-            auditDAO.log("DELETE_ITEM", "items", selectedItemId);
-            loadTableData();
-            clearFields();
+            try {
+                itemService.removeItem(selectedItemId);
+                loadTableData();
+                clearFields();
+            } catch (Exception ex) {
+                JOptionPane.showMessageDialog(this, ex.getMessage(), "Error", JOptionPane.ERROR_MESSAGE);
+            }
         }
     }
 

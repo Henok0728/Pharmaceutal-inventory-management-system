@@ -7,49 +7,56 @@ import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
+import java.util.Optional;
 
 @Repository
 public class UserDAO {
 
     private final JdbcTemplate jdbcTemplate;
 
-    // Spring will automatically inject the JdbcTemplate here
+    public record UserAuthRecord(User user, String passwordHash) {
+    }
+
     @Autowired
     public UserDAO(JdbcTemplate jdbcTemplate) {
         this.jdbcTemplate = jdbcTemplate;
     }
 
-    // RowMapper tells Spring how to turn a database row into a User object
+    // Never selects password_hash into the session User model
     private final RowMapper<User> userRowMapper = (rs, rowNum) -> {
         User user = new User();
-        user.setUserId(rs.getInt("user_id"));
+        user.setUserId(rs.getLong("user_id"));
         user.setName(rs.getString("name"));
         user.setEmail(rs.getString("email"));
-        user.setPassword(rs.getString("password_hash"));
         user.setRole(rs.getString("role"));
-        // Make sure your User model has this field!
+        user.setRfidTag(rs.getString("rfid_tag"));
         user.setInWarehouse(rs.getBoolean("in_warehouse"));
         return user;
     };
 
-    public User authenticate(String email, String password) {
-        String sql = "SELECT * FROM users WHERE email = ? AND password_hash = ?";
-        try {
-            return jdbcTemplate.queryForObject(sql, userRowMapper, email, password);
-        } catch (Exception e) {
-            return null; // No user found or wrong password
-        }
+    public Optional<UserAuthRecord> findAuthByEmail(String email) {
+        String sql = "SELECT user_id, name, email, role, rfid_tag, in_warehouse, password_hash FROM users WHERE email = ?";
+        List<UserAuthRecord> results = jdbcTemplate.query(sql, (rs, rowNum) -> {
+            User user = userRowMapper.mapRow(rs, rowNum);
+            String passwordHash = rs.getString("password_hash");
+            return new UserAuthRecord(user, passwordHash);
+        }, email);
+        return results.stream().findFirst();
     }
 
     public List<User> getAllUsers() {
-        String sql = "SELECT * FROM users";
+        String sql = "SELECT user_id, name, email, role, rfid_tag, in_warehouse FROM users ORDER BY user_id ASC";
         return jdbcTemplate.query(sql, userRowMapper);
     }
 
-    public boolean addUser(User user) {
+    public boolean addUser(User user, String passwordHash) {
         String sql = "INSERT INTO users (name, email, password_hash, role) VALUES (?, ?, ?, ?)";
-        int rows = jdbcTemplate.update(sql, user.getName(), user.getEmail(), user.getPassword(), user.getRole());
-        return rows > 0;
+        try {
+            int rows = jdbcTemplate.update(sql, user.getName(), user.getEmail(), passwordHash, user.getRole());
+            return rows > 0;
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     public boolean deleteUser(long userId) {
@@ -58,13 +65,9 @@ public class UserDAO {
     }
 
     public User findByRfidTag(String tag) {
-        String sql = "SELECT * FROM users WHERE rfid_tag = ?";
-        try {
-            // Using the userRowMapper defined above
-            return jdbcTemplate.queryForObject(sql, userRowMapper, tag);
-        } catch (Exception e) {
-            return null; // Tag not registered or error
-        }
+        String sql = "SELECT user_id, name, email, role, rfid_tag, in_warehouse FROM users WHERE rfid_tag = ?";
+        List<User> results = jdbcTemplate.query(sql, userRowMapper, tag);
+        return results.stream().findFirst().orElse(null);
     }
 
     public void updateWarehouseStatus(long userId, boolean inWarehouse) {

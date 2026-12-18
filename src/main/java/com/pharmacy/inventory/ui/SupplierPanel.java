@@ -1,24 +1,26 @@
 package com.pharmacy.inventory.ui;
 
-import com.pharmacy.inventory.dao.SupplierDAO;
-import com.pharmacy.inventory.dao.PurchaseDAO;
 import com.pharmacy.inventory.model.Supplier;
+import com.pharmacy.inventory.service.PurchaseService;
+import com.pharmacy.inventory.service.SupplierService;
+
 import javax.swing.*;
 import javax.swing.border.TitledBorder;
 import javax.swing.table.DefaultTableModel;
 import java.awt.*;
 import java.awt.event.KeyAdapter;
 import java.awt.event.KeyEvent;
+import java.util.List;
 
 public class SupplierPanel extends JPanel {
-    private final SupplierDAO supplierDAO;
-    private final PurchaseDAO purchaseDAO;
+    private final SupplierService supplierService;
+    private final PurchaseService purchaseService;
     private JTextField searchField;
     private JTable table;
 
-    public SupplierPanel(SupplierDAO supplierDAO, PurchaseDAO purchaseDAO) {
-        this.supplierDAO = supplierDAO;
-        this.purchaseDAO = purchaseDAO;
+    public SupplierPanel(SupplierService supplierService, PurchaseService purchaseService) {
+        this.supplierService = supplierService;
+        this.purchaseService = purchaseService;
 
         setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
         setBackground(new Color(245, 245, 245));
@@ -30,27 +32,24 @@ public class SupplierPanel extends JPanel {
     private void initializeUI() {
         this.removeAll();
 
-        // --- SECTION 1: KPI CARDS (PO & GRN Focus) ---
         JPanel kpiContainer = new JPanel(new GridLayout(1, 4, 15, 0));
         kpiContainer.setOpaque(false);
         kpiContainer.setMaximumSize(new Dimension(Integer.MAX_VALUE, 120));
 
-
         kpiContainer.add(createKpiCard("Total Suppliers",
-                String.valueOf(supplierDAO.getTotalSuppliersCount()), new Color(0, 123, 255)));
+                String.valueOf(supplierService.getTotalSuppliersCount()), new Color(0, 123, 255)));
 
         kpiContainer.add(createKpiCard("Active Partners",
-                String.valueOf(supplierDAO.getActiveSuppliersCount()), new Color(40, 167,  69)));
+                String.valueOf(supplierService.getActiveSuppliersCount()), new Color(40, 167, 69)));
 
         kpiContainer.add(createKpiCard("POs Awaiting Approval",
-                String.valueOf(purchaseDAO.getAwaitingApprovalCount()), new Color(255, 193, 7)));
+                String.valueOf(purchaseService.getAwaitingApprovalCount()), new Color(255, 193, 7)));
 
         kpiContainer.add(createKpiCard("Pending GRN Receipts",
-                String.valueOf(purchaseDAO.getAwaitingDeliveryCount()), new Color(108, 117, 125)));
+                String.valueOf(purchaseService.getAwaitingDeliveryCount()), new Color(108, 117, 125)));
 
         add(kpiContainer);
         add(Box.createRigidArea(new Dimension(0, 20)));
-
 
         JPanel headerPanel = new JPanel(new BorderLayout());
         headerPanel.setOpaque(false);
@@ -80,8 +79,7 @@ public class SupplierPanel extends JPanel {
         add(headerPanel);
         add(Box.createRigidArea(new Dimension(0, 15)));
 
-
-        add(createSectionPanel("📋 Supplier Directory", supplierDAO.getAllSuppliersModel()));
+        add(createSectionPanel("📋 Supplier Directory", toSupplierTableModel(supplierService.getAllSuppliers())));
 
         add(Box.createVerticalGlue());
         this.revalidate();
@@ -90,7 +88,26 @@ public class SupplierPanel extends JPanel {
 
     private void updateTableSearch() {
         String query = searchField.getText();
-        table.setModel(supplierDAO.getSupplierTableModel(supplierDAO.searchSuppliers(query)));
+        table.setModel(toSupplierTableModel(supplierService.searchSuppliers(query)));
+    }
+
+    private DefaultTableModel toSupplierTableModel(List<Supplier> suppliers) {
+        String[] columns = {"ID", "Supplier Name", "Contact Person", "Phone", "Email", "Address"};
+        DefaultTableModel model = new DefaultTableModel(columns, 0) {
+            @Override
+            public boolean isCellEditable(int row, int column) { return false; }
+        };
+        for (Supplier s : suppliers) {
+            model.addRow(new Object[]{
+                    s.getSupplierId(),
+                    s.getName(),
+                    s.getContact(),
+                    s.getPhoneNumber(),
+                    s.getEmail(),
+                    s.getAddress()
+            });
+        }
+        return model;
     }
 
     private void showAddSupplierDialog() {
@@ -114,7 +131,7 @@ public class SupplierPanel extends JPanel {
             s.setPhoneNumber(phone.getText());
             s.setEmail(email.getText());
 
-            if (supplierDAO.addSupplier(s)) {
+            if (supplierService.addSupplier(s)) {
                 JOptionPane.showMessageDialog(this, "Supplier added successfully!");
                 refreshData();
             } else {

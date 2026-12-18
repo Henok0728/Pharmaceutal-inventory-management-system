@@ -1,10 +1,13 @@
 package com.pharmacy.inventory.dao;
 
+import com.pharmacy.inventory.model.Batch;
+import com.pharmacy.inventory.model.WasteRecord;
 import org.springframework.stereotype.Repository;
+
 import javax.sql.DataSource;
 import java.sql.*;
-import java.util.*;
-import javax.swing.table.DefaultTableModel;
+import java.util.ArrayList;
+import java.util.List;
 
 @Repository
 public class WasteDAO {
@@ -14,8 +17,8 @@ public class WasteDAO {
         this.dataSource = dataSource;
     }
 
-    public List<Map<String, Object>> getExpiredBatches() {
-        List<Map<String, Object>> list = new ArrayList<>();
+    public List<Batch> getExpiredBatches() {
+        List<Batch> list = new ArrayList<>();
         String sql = "SELECT b.batch_id, i.item_id, i.name, b.batch_number, b.quantity_remaining, b.expiration_date " +
                 "FROM batches b JOIN items i ON b.item_id = i.item_id " +
                 "WHERE b.expiration_date <= CURDATE() AND b.quantity_remaining > 0";
@@ -24,20 +27,22 @@ public class WasteDAO {
              Statement stmt = conn.createStatement();
              ResultSet rs = stmt.executeQuery(sql)) {
             while (rs.next()) {
-                Map<String, Object> map = new HashMap<>();
-                map.put("id", rs.getInt("batch_id"));
-                map.put("item_id", rs.getInt("item_id")); // Store the item_id for the NotificationManager
-                map.put("name", rs.getString("name"));
-                map.put("qty", rs.getInt("quantity_remaining"));
-                map.put("expiry", rs.getDate("expiration_date"));
-                list.add(map);
+                Batch b = new Batch();
+                b.setBatchId(rs.getLong("batch_id"));
+                b.setItemId(rs.getInt("item_id"));
+                b.setItemName(rs.getString("name"));
+                b.setBatchNumber(rs.getString("batch_number"));
+                b.setQuantityRemaining(rs.getInt("quantity_remaining"));
+                b.setExpirationDate(rs.getString("expiration_date"));
+                list.add(b);
             }
-        } catch (SQLException e) { e.printStackTrace(); }
+        } catch (SQLException e) {
+            e.printStackTrace();
+        }
         return list;
     }
 
     public void moveToWaste(int batchId, int itemId, int qty, String reason, int userId) {
-
         String sql = "INSERT INTO waste (batch_id, item_id, quantity_removed, reason, processed_by) VALUES (?, ?, ?, ?, ?)";
 
         try (Connection conn = dataSource.getConnection();
@@ -52,18 +57,10 @@ public class WasteDAO {
             e.printStackTrace();
         }
     }
-    public DefaultTableModel getWasteLogs() {
-        Vector<String> columns = new Vector<>();
-        columns.add("Waste ID");
-        columns.add("Product Name");
-        columns.add("Batch #");
-        columns.add("Qty Removed");
-        columns.add("Reason");
-        columns.add("Processed By");
-        columns.add("Date");
 
-        Vector<Vector<Object>> data = new Vector<>();
-        String sql = "SELECT w.waste_id, i.name as item_name, b.batch_number, w.quantity_removed, " +
+    public List<WasteRecord> getWasteLogs() {
+        List<WasteRecord> records = new ArrayList<>();
+        String sql = "SELECT w.waste_id, w.batch_id, w.item_id, i.name as item_name, b.batch_number, w.quantity_removed, " +
                 "w.reason, u.name as staff_name, w.recorded_at " +
                 "FROM waste w " +
                 "JOIN items i ON w.item_id = i.item_id " +
@@ -76,20 +73,22 @@ public class WasteDAO {
              ResultSet rs = stmt.executeQuery(sql)) {
 
             while (rs.next()) {
-                Vector<Object> row = new Vector<>();
-                row.add(rs.getLong("waste_id"));
-                row.add(rs.getString("item_name"));
-                row.add(rs.getString("batch_number"));
-                row.add(rs.getInt("quantity_removed"));
-                row.add(rs.getString("reason"));
-                row.add(rs.getString("staff_name"));
-                row.add(rs.getTimestamp("recorded_at"));
-                data.add(row);
+                WasteRecord record = new WasteRecord();
+                record.setWasteId(rs.getLong("waste_id"));
+                record.setBatchId(rs.getInt("batch_id"));
+                record.setItemId(rs.getInt("item_id"));
+                record.setItemName(rs.getString("item_name"));
+                record.setBatchNumber(rs.getString("batch_number"));
+                record.setQuantityRemoved(rs.getInt("quantity_removed"));
+                record.setReason(rs.getString("reason"));
+                record.setStaffName(rs.getString("staff_name"));
+                record.setRecordedAt(rs.getTimestamp("recorded_at"));
+                records.add(record);
             }
         } catch (SQLException e) {
             e.printStackTrace();
         }
-        return new DefaultTableModel(data, columns);
+        return records;
     }
 
     public void removeStockFromBatch(int batchId) {

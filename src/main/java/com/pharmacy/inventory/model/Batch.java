@@ -13,6 +13,7 @@ public class Batch {
         private String storageLocation;
         private String status;
         private String receivedDate;
+        private String itemName;
 
     public Batch() {
     }
@@ -135,5 +136,13 @@ public class Batch {
 
     public void setBatchId(long batchId) {
         this.batchId = batchId;
+    }
+
+    public String getItemName() {
+        return itemName;
+    }
+
+    public void setItemName(String itemName) {
+        this.itemName = itemName;
     }
 }

@@ -1,16 +1,20 @@
 package com.pharmacy.inventory.ui;
 
-import com.pharmacy.inventory.dao.AuditDAO;
+import com.pharmacy.inventory.model.AuditLog;
+import com.pharmacy.inventory.service.AuditService;
+
 import javax.swing.*;
 import javax.swing.border.TitledBorder;
+import javax.swing.table.DefaultTableModel;
 import java.awt.*;
+import java.util.List;
 
 public class AuditLogPanel extends JPanel {
-    private final AuditDAO auditDAO;
+    private final AuditService auditService;
     private JTable table;
 
-    public AuditLogPanel(AuditDAO auditDAO) {
-        this.auditDAO = auditDAO;
+    public AuditLogPanel(AuditService auditService) {
+        this.auditService = auditService;
         setLayout(new BorderLayout(10, 10));
         setBorder(BorderFactory.createEmptyBorder(20, 20, 20, 20));
 
@@ -32,6 +36,22 @@ public class AuditLogPanel extends JPanel {
     }
 
     public void refreshData() {
-        table.setModel(auditDAO.getAllLogs());
+        String[] cols = {"Log ID", "Staff", "Action", "Details/Table", "Record ID", "Timestamp"};
+        DefaultTableModel model = new DefaultTableModel(cols, 0) {
+            @Override
+            public boolean isCellEditable(int row, int col) { return false; }
+        };
+        List<AuditLog> logs = auditService.getAllLogs();
+        for (AuditLog log : logs) {
+            model.addRow(new Object[]{
+                    log.getLogId(),
+                    log.getStaffName(),
+                    log.getAction(),
+                    log.getTableAffected(),
+                    log.getRecordId(),
+                    log.getTimestamp()
+            });
+        }
+        table.setModel(model);
     }
 }

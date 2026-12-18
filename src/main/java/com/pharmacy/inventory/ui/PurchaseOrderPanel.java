@@ -1,8 +1,12 @@
 package com.pharmacy.inventory.ui;
 
-import com.pharmacy.inventory.dao.*;
-import com.pharmacy.inventory.model.Supplier;
 import com.pharmacy.inventory.model.Item;
+import com.pharmacy.inventory.model.PurchaseOrder;
+import com.pharmacy.inventory.model.PurchaseOrderItem;
+import com.pharmacy.inventory.model.Supplier;
+import com.pharmacy.inventory.service.ItemService;
+import com.pharmacy.inventory.service.PurchaseService;
+import com.pharmacy.inventory.service.SupplierService;
 import com.pharmacy.inventory.util.UserSession;
 
 import javax.swing.*;
@@ -12,10 +16,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class PurchaseOrderPanel extends JPanel {
-    private final PurchaseDAO purchaseDAO;
-    private final SupplierDAO supplierDAO;
-    private final ItemDAO itemDAO;
-    private final AuditDAO auditDAO;
+    private final PurchaseService purchaseService;
+    private final SupplierService supplierService;
+    private final ItemService itemService;
 
     private JComboBox<Supplier> supplierCombo = new JComboBox<>();
     private JComboBox<Item> itemCombo = new JComboBox<>();
@@ -25,7 +28,7 @@ public class PurchaseOrderPanel extends JPanel {
 
     private JTable basketTable;
     private DefaultTableModel basketTableModel;
-    private List<Object[]> basketItems = new ArrayList<>();
+    private List<PurchaseOrderItem> basketItems = new ArrayList<>();
 
     private JTable requestsTable;
     private DefaultTableModel requestsTableModel;
@@ -34,11 +37,10 @@ public class PurchaseOrderPanel extends JPanel {
     private JTable historyTable;
     private DefaultTableModel historyTableModel;
 
-    public PurchaseOrderPanel(PurchaseDAO pDAO, SupplierDAO sDAO, ItemDAO iDAO, AuditDAO aDAO) {
-        this.purchaseDAO = pDAO;
-        this.supplierDAO = sDAO;
-        this.itemDAO = iDAO;
-        this.auditDAO = aDAO;
+    public PurchaseOrderPanel(PurchaseService purchaseService, SupplierService supplierService, ItemService itemService) {
+        this.purchaseService = purchaseService;
+        this.supplierService = supplierService;
+        this.itemService = itemService;
 
         setLayout(new BorderLayout());
         initializeUI();
@@ -47,24 +49,19 @@ public class PurchaseOrderPanel extends JPanel {
     private void initializeUI() {
         JTabbedPane tabbedPane = new JTabbedPane();
 
-        // --- MAIN MANAGE TAB ---
         JPanel managePanel = new JPanel(new BorderLayout());
 
-        // 1. Top Section: The Order Creation Form
         JPanel creationSection = new JPanel(new BorderLayout(5, 5));
         creationSection.add(createSupplierPanel(), BorderLayout.WEST);
         creationSection.add(createBasketPanel(), BorderLayout.CENTER);
-        creationSection.setPreferredSize(new Dimension(0, 250)); // Fixed height for form
+        creationSection.setPreferredSize(new Dimension(0, 250));
 
-        // 2. Bottom Section: The Dual Tables (Inbox & Active)
         JPanel tablesSection = createTablesSection();
 
-        // Use a SplitPane to prevent overflow and allow user resizing
         JSplitPane mainSplit = new JSplitPane(JSplitPane.VERTICAL_SPLIT, creationSection, tablesSection);
         mainSplit.setDividerLocation(250);
         managePanel.add(mainSplit, BorderLayout.CENTER);
 
-        // --- HISTORY TAB ---
         JPanel historyPanel = new JPanel(new BorderLayout());
         historyPanel.add(createHistoryTableSection(), BorderLayout.CENTER);
 
@@ -124,16 +121,15 @@ public class PurchaseOrderPanel extends JPanel {
     }
 
     private JPanel createTablesSection() {
-        // Horizontal split for Approval Inbox vs Active Orders
         JPanel container = new JPanel(new GridLayout(1, 2, 10, 0));
 
-        // LEFT: Approval Inbox
         JPanel leftPanel = new JPanel(new BorderLayout());
         leftPanel.setBorder(BorderFactory.createTitledBorder("🔔 Admin Inbox (Requested)"));
         requestsTableModel = new DefaultTableModel(new String[]{"ID", "Supplier", "Total", "By"}, 0);
         requestsTable = new JTable(requestsTableModel);
         leftPanel.add(new JScrollPane(requestsTable), BorderLayout.CENTER);
 
+        // UI convenience only; PurchaseService enforces admin/manager role on approve/reject.
         if (UserSession.getUserRole().equalsIgnoreCase("admin") || UserSession.getUserRole().equalsIgnoreCase("manager")) {
             JPanel btnPanel = new JPanel(new GridLayout(1, 2, 5, 5));
             JButton rejectBtn = new JButton("Reject");
@@ -148,24 +144,23 @@ public class PurchaseOrderPanel extends JPanel {
                 int row = requestsTable.getSelectedRow();
                 if (row != -1) {
                     long id = (long) requestsTable.getValueAt(row, 0);
-                    if (purchaseDAO.approveOrder(id)) refreshData();
+                    if (purchaseService.approveOrder(id)) refreshData();
                 }
             });
             rejectBtn.addActionListener(e -> {
                 int row = requestsTable.getSelectedRow();
                 if (row != -1) {
                     long id = (long) requestsTable.getValueAt(row, 0);
-                    if (purchaseDAO.rejectOrder(id)) refreshData();
+                    if (purchaseService.rejectOrder(id)) refreshData();
                 }
             });
             btnPanel.add(rejectBtn); btnPanel.add(approveBtn);
             leftPanel.add(btnPanel, BorderLayout.SOUTH);
         }
 
-        // RIGHT: Active Orders
         JPanel rightPanel = new JPanel(new BorderLayout());
         rightPanel.setBorder(BorderFactory.createTitledBorder("🚚 Approved Orders (Active)"));
-        activeTableModel = new DefaultTableModel(new String[]{"ID", "Supplier", "Total", "Status"}, 0);
+        activeTableModel = new DefaultTableModel(new String[]{"ID", "Supplier", "Total", "Requester", "Status"}, 0);
         activeTable = new JTable(activeTableModel);
         rightPanel.add(new JScrollPane(activeTable), BorderLayout.CENTER);
 
@@ -181,7 +176,7 @@ public class PurchaseOrderPanel extends JPanel {
             double price = Double.parseDouble(unitPriceF.getText());
             if (item != null && qty > 0) {
                 basketTableModel.addRow(new Object[]{item.getItem_id(), item.getName(), qty, price, (qty * price)});
-                basketItems.add(new Object[]{item.getItem_id(), qty, price});
+                basketItems.add(new PurchaseOrderItem(item.getItem_id(), item.getName(), qty, price));
                 calculateTotal();
                 qtyF.setText("");
             }
@@ -203,15 +198,16 @@ public class PurchaseOrderPanel extends JPanel {
         Supplier s = (Supplier) supplierCombo.getSelectedItem();
         if (s == null) return;
 
-        long userId = UserSession.getCurrentUser().getUserId();
-        String role = UserSession.getUserRole();
-
-        if (purchaseDAO.createBulkPurchaseOrder(s.getSupplierId(), basketItems, userId, role)) {
-            JOptionPane.showMessageDialog(this, "Request Submitted Successfully!");
-            basketTableModel.setRowCount(0);
-            basketItems.clear();
-            calculateTotal();
-            refreshData();
+        try {
+            if (purchaseService.createBulkPurchaseOrder(s.getSupplierId(), basketItems)) {
+                JOptionPane.showMessageDialog(this, "Request Submitted Successfully!");
+                basketTableModel.setRowCount(0);
+                basketItems.clear();
+                calculateTotal();
+                refreshData();
+            }
+        } catch (Exception ex) {
+            JOptionPane.showMessageDialog(this, ex.getMessage(), "Error", JOptionPane.ERROR_MESSAGE);
         }
     }
 
@@ -225,17 +221,29 @@ public class PurchaseOrderPanel extends JPanel {
 
     public void refreshData() {
         supplierCombo.removeAllItems();
-        supplierDAO.getAllSuppliers().forEach(supplierCombo::addItem);
+        supplierService.getAllSuppliers().forEach(supplierCombo::addItem);
         itemCombo.removeAllItems();
-        itemDAO.getAllItemsList().forEach(itemCombo::addItem);
+        itemService.getAllItemsList().forEach(itemCombo::addItem);
 
         requestsTableModel.setRowCount(0);
-        purchaseDAO.getOrdersByStatus("REQUESTED").forEach(requestsTableModel::addRow);
+        for (PurchaseOrder po : purchaseService.getOrdersByStatus("REQUESTED")) {
+            requestsTableModel.addRow(new Object[]{
+                    po.getPurchaseId(), po.getSupplierName(), po.getTotalAmount(), po.getRequesterName()
+            });
+        }
 
         activeTableModel.setRowCount(0);
-        purchaseDAO.getActiveOrders().forEach(activeTableModel::addRow);
+        for (PurchaseOrder po : purchaseService.getActiveOrders()) {
+            activeTableModel.addRow(new Object[]{
+                    po.getPurchaseId(), po.getSupplierName(), po.getTotalAmount(), po.getRequesterName(), po.getStatusLabel()
+            });
+        }
 
         historyTableModel.setRowCount(0);
-        purchaseDAO.getPurchaseHistory().forEach(historyTableModel::addRow);
+        for (PurchaseOrder po : purchaseService.getPurchaseHistory()) {
+            historyTableModel.addRow(new Object[]{
+                    po.getPurchaseId(), po.getSupplierName(), po.getActualAmount(), po.getReceivedAt()
+            });
+        }
     }
 }

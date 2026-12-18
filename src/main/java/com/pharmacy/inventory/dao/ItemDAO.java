@@ -1,10 +1,10 @@
 package com.pharmacy.inventory.dao;
 
-import javax.sql.DataSource;
 import com.pharmacy.inventory.model.Item;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Repository;
-import javax.swing.table.DefaultTableModel;
+
+import javax.sql.DataSource;
 import java.sql.*;
 import java.util.ArrayList;
 import java.util.List;
@@ -15,8 +15,8 @@ public class ItemDAO {
     @Autowired
     private DataSource dataSource;
 
-    public DefaultTableModel getAllItems() {
-        DefaultTableModel dtm = new DefaultTableModel();
+    public List<Item> getAllItems() {
+        List<Item> items = new ArrayList<>();
         String sql = "SELECT i.item_id, i.name, i.generic_name, i.brand_name, i.barcode, " +
                 "i.category, i.dosage_form, i.strength, i.retail_price, i.reorder_level, " +
                 "i.prescription_required, COALESCE(SUM(b.quantity_remaining), 0) AS total_stock " +
@@ -29,23 +29,28 @@ public class ItemDAO {
              Statement stmt = con.createStatement();
              ResultSet rs = stmt.executeQuery(sql)) {
 
-            ResultSetMetaData rm = rs.getMetaData();
-            for (int i = 1; i <= rm.getColumnCount(); i++) {
-                dtm.addColumn(rm.getColumnName(i));
-            }
-
             while (rs.next()) {
-                Object[] row = new Object[rm.getColumnCount()];
-                for (int i = 1; i <= rm.getColumnCount(); i++) {
-                    row[i - 1] = rs.getObject(i);
-                }
-                dtm.addRow(row);
+                Item item = new Item();
+                item.setItem_id(rs.getInt("item_id"));
+                item.setName(rs.getString("name"));
+                item.setGenericName(rs.getString("generic_name"));
+                item.setBrandName(rs.getString("brand_name"));
+                item.setBarcode(rs.getString("barcode"));
+                item.setCategory(rs.getString("category"));
+                item.setDosageForm(rs.getString("dosage_form"));
+                item.setStrength(rs.getString("strength"));
+                item.setRetailPrice(rs.getDouble("retail_price"));
+                item.setReorderLevel(rs.getInt("reorder_level"));
+                item.setPrescriptionRequired(rs.getInt("prescription_required") == 1);
+                item.setTotalStock(rs.getInt("total_stock"));
+                items.add(item);
             }
         } catch (SQLException e) {
             System.err.println("Error fetching items: " + e.getMessage());
         }
-        return dtm;
+        return items;
     }
+
     public int addItem(Item item) {
         String sql = "INSERT INTO items (name, generic_name, brand_name, barcode, category, " +
                 "dosage_form, strength, retail_price, reorder_level, prescription_required) " +
@@ -76,19 +81,16 @@ public class ItemDAO {
         return -1;
     }
 
-    public DefaultTableModel searchItems(String query) {
-        // We join with batches so the salesperson knows if there is enough stock
+    public List<Item> searchItems(String query) {
         String sql = "SELECT i.item_id, i.name, i.brand_name, i.category, i.retail_price, " +
-                "SUM(b.quantity_remaining) as total_stock, MAX(b.expiration_date) as latest_expiry, " +
+                "COALESCE(SUM(b.quantity_remaining), 0) as total_stock, MAX(b.expiration_date) as latest_expiry, " +
                 "i.prescription_required " +
                 "FROM items i " +
                 "LEFT JOIN batches b ON i.item_id = b.item_id " +
                 "WHERE i.name LIKE ? OR i.brand_name LIKE ? OR i.barcode LIKE ? " +
                 "GROUP BY i.item_id";
 
-        String[] columnNames = {"ID", "Product Name", "Brand", "Category", "Price (ETB)", "Stock", "Expiry", "Rx"};
-        DefaultTableModel model = new DefaultTableModel(columnNames, 0);
-
+        List<Item> results = new ArrayList<>();
         String searchPattern = "%" + query + "%";
 
         try (Connection conn = dataSource.getConnection();
@@ -100,21 +102,21 @@ public class ItemDAO {
 
             ResultSet rs = pstmt.executeQuery();
             while (rs.next()) {
-                model.addRow(new Object[]{
-                        rs.getInt("item_id"),
-                        rs.getString("name"),
-                        rs.getString("brand_name"),
-                        rs.getString("category"),
-                        rs.getBigDecimal("retail_price"),
-                        rs.getInt("total_stock"),
-                        rs.getString("latest_expiry"),
-                        rs.getBoolean("prescription_required") ? "YES" : "NO"
-                });
+                Item item = new Item();
+                item.setItem_id(rs.getInt("item_id"));
+                item.setName(rs.getString("name"));
+                item.setBrandName(rs.getString("brand_name"));
+                item.setCategory(rs.getString("category"));
+                item.setRetailPrice(rs.getDouble("retail_price"));
+                item.setTotalStock(rs.getInt("total_stock"));
+                item.setLatestExpiry(rs.getString("latest_expiry"));
+                item.setPrescriptionRequired(rs.getBoolean("prescription_required"));
+                results.add(item);
             }
         } catch (SQLException e) {
             e.printStackTrace();
         }
-        return model;
+        return results;
     }
 
     public void updateItem(Item item) {
@@ -153,8 +155,6 @@ public class ItemDAO {
             System.err.println("Error deleting item: " + e.getMessage());
         }
     }
-
-    // --- HELPER METHODS FOR SALES/HARDWARE ---
 
     public Item findItemByBarcode(String barcode) {
         String sql = "SELECT * FROM items WHERE barcode = ?";
@@ -207,6 +207,4 @@ public class ItemDAO {
         }
         return items;
     }
-
-
 }

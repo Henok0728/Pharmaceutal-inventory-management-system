@@ -1,7 +1,10 @@
 package com.pharmacy.inventory.dao;
 
+import com.pharmacy.inventory.model.PurchaseSummary;
+import com.pharmacy.inventory.model.Sale;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Repository;
+
 import javax.sql.DataSource;
 import java.sql.*;
 import java.util.ArrayList;
@@ -17,7 +20,6 @@ public class ReportDAO {
 
     public Map<String, Double> getFinancialSummary() {
         Map<String, Double> summary = new HashMap<>();
-
 
         String query =
                 "SELECT " +
@@ -51,23 +53,31 @@ public class ReportDAO {
         return summary;
     }
 
-    public List<Object[]> getRecentSalesSummary() {
-        List<Object[]> list = new ArrayList<>();
-        String query = "SELECT s.sale_date, COALESCE(c.first_name, 'Walk-in'), s.payment_method, s.total_amount " +
+    public List<Sale> getRecentSalesSummary() {
+        List<Sale> list = new ArrayList<>();
+        String query = "SELECT s.sale_date, COALESCE(c.first_name, 'Walk-in') AS customer_name, s.payment_method, s.total_amount " +
                 "FROM sales s LEFT JOIN customers c ON s.customer_id = c.customer_id " +
                 "ORDER BY s.sale_date DESC LIMIT 10";
         try (Connection conn = dataSource.getConnection();
              PreparedStatement stmt = conn.prepareStatement(query);
              ResultSet rs = stmt.executeQuery()) {
             while (rs.next()) {
-                list.add(new Object[]{rs.getTimestamp(1), rs.getString(2), rs.getString(3), rs.getDouble(4)});
+                Sale sale = new Sale();
+                Timestamp ts = rs.getTimestamp(1);
+                if (ts != null) {
+                    sale.setSaleDate(ts.toLocalDateTime());
+                }
+                sale.setCustomerName(rs.getString(2));
+                sale.setPaymentMethod(rs.getString(3));
+                sale.setTotalAmount(rs.getDouble(4));
+                list.add(sale);
             }
         } catch (SQLException e) { e.printStackTrace(); }
         return list;
     }
 
-    public List<Object[]> getRecentPurchasesSummary() {
-        List<Object[]> list = new ArrayList<>();
+    public List<PurchaseSummary> getRecentPurchasesSummary() {
+        List<PurchaseSummary> list = new ArrayList<>();
         String query = "SELECT b.received_date, i.name, b.batch_number, (b.quantity_received * b.purchase_price) " +
                 "FROM batches b JOIN items i ON b.item_id = i.item_id " +
                 "ORDER BY b.received_date DESC LIMIT 10";
@@ -75,7 +85,12 @@ public class ReportDAO {
              PreparedStatement stmt = conn.prepareStatement(query);
              ResultSet rs = stmt.executeQuery()) {
             while (rs.next()) {
-                list.add(new Object[]{rs.getDate(1), rs.getString(2), rs.getString(3), rs.getDouble(4)});
+                list.add(new PurchaseSummary(
+                        rs.getDate(1),
+                        rs.getString(2),
+                        rs.getString(3),
+                        rs.getDouble(4)
+                ));
             }
         } catch (SQLException e) { e.printStackTrace(); }
         return list;

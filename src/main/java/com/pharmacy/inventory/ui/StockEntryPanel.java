@@ -1,9 +1,11 @@
 package com.pharmacy.inventory.ui;
 
-import com.pharmacy.inventory.dao.*;
 import com.pharmacy.inventory.model.Batch;
+import com.pharmacy.inventory.model.PurchaseOrderItem;
 import com.pharmacy.inventory.model.Supplier;
-import com.pharmacy.inventory.model.Item;
+import com.pharmacy.inventory.service.BatchService;
+import com.pharmacy.inventory.service.PurchaseService;
+import com.pharmacy.inventory.service.SupplierService;
 import com.pharmacy.inventory.util.UserSession;
 
 import javax.swing.*;
@@ -12,13 +14,11 @@ import java.util.List;
 
 public class StockEntryPanel extends JPanel {
 
-    private final BatchDAO batchDAO;
-    private final ItemDAO itemDAO;
-    private final SupplierDAO supplierDAO;
-    private final PurchaseDAO purchaseDAO;
-    private final AuditDAO auditDAO;
+    private final BatchService batchService;
+    private final SupplierService supplierService;
+    private final PurchaseService purchaseService;
 
-    private JComboBox<Object[]> itemCombo;
+    private JComboBox<PurchaseOrderItem> itemCombo;
     private JComboBox<Supplier> supplierCombo;
     private JComboBox<String> pendingOrderCombo;
     private JTextField batchNumF = new JTextField();
@@ -29,13 +29,12 @@ public class StockEntryPanel extends JPanel {
     private JTextField expDateF = new JTextField("YYYY-MM-DD");
     private JTextField storageF = new JTextField();
 
-    public StockEntryPanel(BatchDAO batchDAO, ItemDAO itemDAO, SupplierDAO supplierDAO,
-                           PurchaseDAO purchaseDAO, AuditDAO auditDAO) {
-        this.batchDAO = batchDAO;
-        this.itemDAO = itemDAO;
-        this.supplierDAO = supplierDAO;
-        this.purchaseDAO = purchaseDAO;
-        this.auditDAO = auditDAO;
+    public StockEntryPanel(BatchService batchService,
+                           SupplierService supplierService,
+                           PurchaseService purchaseService) {
+        this.batchService = batchService;
+        this.supplierService = supplierService;
+        this.purchaseService = purchaseService;
 
         setLayout(new BorderLayout(15, 15));
         setBorder(BorderFactory.createEmptyBorder(20, 20, 20, 20));
@@ -78,14 +77,14 @@ public class StockEntryPanel extends JPanel {
         formContainer.add(new JLabel("Supplier:"), gbc);
         gbc.gridx = 1;
         supplierCombo = new JComboBox<>();
-        supplierCombo.setEnabled(false); // Locked for security
+        supplierCombo.setEnabled(false);
         formContainer.add(supplierCombo, gbc);
 
         addFormField(formContainer, gbc, 3, "Batch Number:", batchNumF);
         addFormField(formContainer, gbc, 4, "Qty to Receive:", qtyF);
-        qtyF.setEditable(false); // Locked to PO quantity
+        qtyF.setEditable(false);
         addFormField(formContainer, gbc, 5, "Purchase Price (Locked):", purchasePriceF);
-        purchasePriceF.setEditable(false); // Locked to PO price
+        purchasePriceF.setEditable(false);
 
         addFormField(formContainer, gbc, 6, "Set Selling Price:", sellingPriceF);
         addFormField(formContainer, gbc, 7, "Mfg Date:", mfgDateF);
@@ -119,8 +118,7 @@ public class StockEntryPanel extends JPanel {
         if (selected != null && !selected.toString().equals("Select PO...")) {
             long pId = Long.parseLong(selected.toString());
 
-            // 1. Lock Supplier
-            int sId = purchaseDAO.getSupplierIdByPurchase(pId);
+            int sId = purchaseService.getSupplierIdByPurchase(pId);
             for (int i = 0; i < supplierCombo.getItemCount(); i++) {
                 if (supplierCombo.getItemAt(i).getSupplierId() == sId) {
                     supplierCombo.setSelectedIndex(i);
@@ -128,31 +126,18 @@ public class StockEntryPanel extends JPanel {
                 }
             }
 
-            // 2. Load only items belonging to this PO
-            List<Object[]> pendingItems = purchaseDAO.getPendingItemsInPO(pId);
-            for (Object[] row : pendingItems) {
-                // row: {itemId, name, qty, price}
-                itemCombo.addItem(row);
+            List<PurchaseOrderItem> pendingItems = purchaseService.getPendingItemsInPO(pId);
+            for (PurchaseOrderItem item : pendingItems) {
+                itemCombo.addItem(item);
             }
-            itemCombo.setRenderer(new DefaultListCellRenderer() {
-                @Override
-                public Component getListCellRendererComponent(JList<?> list, Object value, int index, boolean isSelected, boolean cellHasFocus) {
-                    super.getListCellRendererComponent(list, isSelected, index, isSelected, cellHasFocus);
-                    if (value instanceof Object[]) {
-                        setText(((Object[]) value)[1].toString());
-                    }
-                    return this;
-                }
-            });
         }
     }
 
     private void onItemFromPOSelected() {
         Object selected = itemCombo.getSelectedItem();
-        if (selected instanceof Object[]) {
-            Object[] data = (Object[]) selected;
-            qtyF.setText(data[2].toString());
-            purchasePriceF.setText(data[3].toString());
+        if (selected instanceof PurchaseOrderItem item) {
+            qtyF.setText(String.valueOf(item.getQuantity()));
+            purchasePriceF.setText(String.valueOf(item.getUnitPrice()));
         } else {
             qtyF.setText("");
             purchasePriceF.setText("");
@@ -161,16 +146,17 @@ public class StockEntryPanel extends JPanel {
 
     private void handleSave() {
         try {
-            Object[] itemData = (Object[]) itemCombo.getSelectedItem();
+            PurchaseOrderItem itemData = (PurchaseOrderItem) itemCombo.getSelectedItem();
             String poIdStr = (String) pendingOrderCombo.getSelectedItem();
 
-            if (itemData == null || poIdStr.equals("Select PO...")) throw new Exception("Please select a PO and an Item.");
+            if (itemData == null || poIdStr == null || poIdStr.equals("Select PO...")) {
+                throw new Exception("Please select a PO and an Item.");
+            }
 
-            int itemId = (int) itemData[0];
+            int itemId = itemData.getItemId();
             int qty = Integer.parseInt(qtyF.getText());
             double pPrice = Double.parseDouble(purchasePriceF.getText());
 
-            // Create Batch
             Batch b = new Batch();
             b.setItemId(itemId);
             b.setBatchNumber(batchNumF.getText());
@@ -184,32 +170,28 @@ public class StockEntryPanel extends JPanel {
             b.setStatus("active");
             b.setReceivedDate(new java.sql.Date(System.currentTimeMillis()).toString());
 
-            if (batchDAO.addBatch(b)) {
-                // Update PO status and check for closure
+            if (batchService.addBatch(b)) {
                 long poId = Long.parseLong(poIdStr);
-                purchaseDAO.fulfillItemAndCheckClosure(poId, itemId, (qty * pPrice));
+                purchaseService.fulfillItemAndCheckClosure(poId, itemId, (qty * pPrice));
 
-                auditDAO.log("GRN_ITEM_RECEIVED", "batches", itemId);
                 JOptionPane.showMessageDialog(this, "Item received and added to inventory!");
                 clearForm();
                 refreshData();
             }
         } catch (Exception ex) {
             JOptionPane.showMessageDialog(this, "Error: " + ex.getMessage());
-            ex.printStackTrace();
         }
     }
 
     public void refreshData() {
         supplierCombo.removeAllItems();
-        supplierDAO.getAllSuppliers().forEach(supplierCombo::addItem);
+        supplierService.getAllSuppliers().forEach(supplierCombo::addItem);
 
         pendingOrderCombo.removeAllItems();
         pendingOrderCombo.addItem("Select PO...");
 
-        // Show all approved orders that are still pending
         if (UserSession.getCurrentUser() != null) {
-            purchaseDAO.getMyApprovedOrders(UserSession.getCurrentUser().getUserId())
+            purchaseService.getMyApprovedOrders()
                     .forEach(id -> pendingOrderCombo.addItem(String.valueOf(id)));
         }
     }

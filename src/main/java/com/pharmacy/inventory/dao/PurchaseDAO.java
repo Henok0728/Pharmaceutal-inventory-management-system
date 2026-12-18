@@ -1,7 +1,10 @@
 package com.pharmacy.inventory.dao;
 
+import com.pharmacy.inventory.model.PurchaseOrder;
+import com.pharmacy.inventory.model.PurchaseOrderItem;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Repository;
+
 import javax.sql.DataSource;
 import java.sql.*;
 import java.util.ArrayList;
@@ -19,10 +22,9 @@ public class PurchaseDAO {
         this.auditDAO = auditDAO;
     }
 
-
-    public boolean createBulkPurchaseOrder(int supplierId, List<Object[]> items, long userId, String role) {
+    public boolean createBulkPurchaseOrder(int supplierId, List<PurchaseOrderItem> items, long userId, String role) {
         long poId = System.currentTimeMillis();
-        double totalAmount = items.stream().mapToDouble(i -> (int)i[1] * (double)i[2]).sum();
+        double totalAmount = items.stream().mapToDouble(i -> i.getQuantity() * i.getUnitPrice()).sum();
         int initialApproval = (role.equalsIgnoreCase("admin") || role.equalsIgnoreCase("manager")) ? 1 : 0;
 
         String poSql = "INSERT INTO purchases (purchase_id, order_date, status, total_amount, supplier_id, is_approved, user_id, actual_amount) VALUES (?, CURDATE(), 'pending', ?, ?, ?, ?, 0.0)";
@@ -40,11 +42,11 @@ public class PurchaseDAO {
                 psPo.setLong(5, userId);
                 psPo.executeUpdate();
 
-                for (Object[] item : items) {
+                for (PurchaseOrderItem item : items) {
                     psItem.setLong(1, poId);
-                    psItem.setInt(2, (int)item[0]);
-                    psItem.setInt(3, (int)item[1]);
-                    psItem.setDouble(4, (double)item[2]);
+                    psItem.setInt(2, item.getItemId());
+                    psItem.setInt(3, item.getQuantity());
+                    psItem.setDouble(4, item.getUnitPrice());
                     psItem.addBatch();
                 }
                 psItem.executeBatch();
@@ -66,10 +68,9 @@ public class PurchaseDAO {
         List<Long> ids = new ArrayList<>();
         String sql = "SELECT purchase_id FROM purchases WHERE status = 'pending' AND is_approved = 1";
         try (Connection conn = dataSource.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) ids.add(rs.getLong(1));
-            }
+             PreparedStatement ps = conn.prepareStatement(sql);
+             ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) ids.add(rs.getLong(1));
         } catch (SQLException e) { e.printStackTrace(); }
         return ids;
     }
@@ -113,8 +114,8 @@ public class PurchaseDAO {
         return false;
     }
 
-    public List<Object[]> getPendingItemsInPO(long purchaseId) {
-        List<Object[]> items = new ArrayList<>();
+    public List<PurchaseOrderItem> getPendingItemsInPO(long purchaseId) {
+        List<PurchaseOrderItem> items = new ArrayList<>();
         String sql = "SELECT pi.item_id, i.name, pi.quantity, pi.unit_price " +
                 "FROM purchase_items pi JOIN items i ON pi.item_id = i.item_id " +
                 "WHERE pi.purchase_id = ? AND pi.is_received = 0";
@@ -123,18 +124,20 @@ public class PurchaseDAO {
             ps.setLong(1, purchaseId);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    items.add(new Object[]{
-                            rs.getInt("item_id"), rs.getString("name"),
-                            rs.getInt("quantity"), rs.getDouble("unit_price")
-                    });
+                    items.add(new PurchaseOrderItem(
+                            rs.getInt("item_id"),
+                            rs.getString("name"),
+                            rs.getInt("quantity"),
+                            rs.getDouble("unit_price")
+                    ));
                 }
             }
         } catch (SQLException e) { e.printStackTrace(); }
         return items;
     }
 
-    public List<Object[]> getPurchaseHistory() {
-        List<Object[]> list = new ArrayList<>();
+    public List<PurchaseOrder> getPurchaseHistory() {
+        List<PurchaseOrder> list = new ArrayList<>();
         String sql = "SELECT p.purchase_id, s.name AS supplier_name, p.actual_amount, p.received_at " +
                 "FROM purchases p JOIN suppliers s ON p.supplier_id = s.supplier_id " +
                 "WHERE p.status = 'delivered' ORDER BY p.received_at DESC";
@@ -142,10 +145,12 @@ public class PurchaseDAO {
              Statement stmt = conn.createStatement();
              ResultSet rs = stmt.executeQuery(sql)) {
             while (rs.next()) {
-                list.add(new Object[]{
-                        rs.getLong("purchase_id"), rs.getString("supplier_name"),
-                        rs.getDouble("actual_amount"), rs.getTimestamp("received_at")
-                });
+                PurchaseOrder po = new PurchaseOrder();
+                po.setPurchaseId(rs.getLong("purchase_id"));
+                po.setSupplierName(rs.getString("supplier_name"));
+                po.setActualAmount(rs.getDouble("actual_amount"));
+                po.setReceivedAt(rs.getTimestamp("received_at"));
+                list.add(po);
             }
         } catch (SQLException e) { e.printStackTrace(); }
         return list;
@@ -160,8 +165,8 @@ public class PurchaseDAO {
         } catch (SQLException e) { e.printStackTrace(); return false; }
     }
 
-    public List<Object[]> getActiveOrders() {
-        List<Object[]> list = new ArrayList<>();
+    public List<PurchaseOrder> getActiveOrders() {
+        List<PurchaseOrder> list = new ArrayList<>();
         String sql = "SELECT p.purchase_id, s.name AS supplier_name, p.total_amount, u.name AS requester_name, p.is_approved " +
                 "FROM purchases p JOIN suppliers s ON p.supplier_id = s.supplier_id " +
                 "JOIN users u ON p.user_id = u.user_id WHERE p.status = 'pending' ORDER BY p.purchase_id DESC";
@@ -169,16 +174,19 @@ public class PurchaseDAO {
              Statement stmt = conn.createStatement();
              ResultSet rs = stmt.executeQuery(sql)) {
             while (rs.next()) {
-                list.add(new Object[]{
-                        rs.getLong("purchase_id"), rs.getString("supplier_name"),
-                        rs.getDouble("total_amount"), rs.getString("requester_name"),
-                        rs.getInt("is_approved") == 1 ? "✅ Approved" : "⏳ Awaiting Admin"
-                });
+                PurchaseOrder po = new PurchaseOrder();
+                po.setPurchaseId(rs.getLong("purchase_id"));
+                po.setSupplierName(rs.getString("supplier_name"));
+                po.setTotalAmount(rs.getDouble("total_amount"));
+                po.setRequesterName(rs.getString("requester_name"));
+                boolean approved = rs.getInt("is_approved") == 1;
+                po.setApproved(approved);
+                po.setStatusLabel(approved ? "✅ Approved" : "⏳ Awaiting Admin");
+                list.add(po);
             }
         } catch (SQLException e) { e.printStackTrace(); }
         return list;
     }
-
 
     public boolean approveOrder(long id) {
         String sql = "UPDATE purchases SET is_approved = 1 WHERE purchase_id = ?";
@@ -196,27 +204,27 @@ public class PurchaseDAO {
         return false;
     }
 
-
-    public List<Object[]> getOrdersByStatus(String filterType) {
-        List<Object[]> list = new ArrayList<>();
-        String sql;
-
-        if (filterType.equalsIgnoreCase("REQUESTED")) {
-            // Only show orders that are NOT yet approved
-            sql = "SELECT p.purchase_id, s.name AS supplier_name, p.total_amount, u.name AS requester_name, 'Awaiting Admin' " +
-                    "FROM purchases p JOIN suppliers s ON p.supplier_id = s.supplier_id " +
-                    "JOIN users u ON p.user_id = u.user_id WHERE p.status = 'pending' AND p.is_approved = 0";
-        } else {
-            return getActiveOrders(); // Fallback to your existing logic
+    public List<PurchaseOrder> getOrdersByStatus(String filterType) {
+        if (!filterType.equalsIgnoreCase("REQUESTED")) {
+            return getActiveOrders();
         }
+        List<PurchaseOrder> list = new ArrayList<>();
+        String sql = "SELECT p.purchase_id, s.name AS supplier_name, p.total_amount, u.name AS requester_name " +
+                "FROM purchases p JOIN suppliers s ON p.supplier_id = s.supplier_id " +
+                "JOIN users u ON p.user_id = u.user_id WHERE p.status = 'pending' AND p.is_approved = 0";
 
         try (Connection conn = dataSource.getConnection();
              Statement stmt = conn.createStatement();
              ResultSet rs = stmt.executeQuery(sql)) {
             while (rs.next()) {
-                list.add(new Object[]{
-                        rs.getLong(1), rs.getString(2), rs.getDouble(3), rs.getString(4), rs.getString(5)
-                });
+                PurchaseOrder po = new PurchaseOrder();
+                po.setPurchaseId(rs.getLong(1));
+                po.setSupplierName(rs.getString(2));
+                po.setTotalAmount(rs.getDouble(3));
+                po.setRequesterName(rs.getString(4));
+                po.setApproved(false);
+                po.setStatusLabel("Awaiting Admin");
+                list.add(po);
             }
         } catch (SQLException e) { e.printStackTrace(); }
         return list;

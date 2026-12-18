@@ -4,35 +4,45 @@ import com.fazecast.jSerialComm.SerialPort;
 import com.pharmacy.inventory.dao.AuditDAO;
 import com.pharmacy.inventory.dao.UserDAO;
 import com.pharmacy.inventory.model.User;
-import javax.swing.SwingUtilities;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
+import java.util.concurrent.atomic.AtomicBoolean;
 
+@Service
 public class RFIDService {
     private final UserDAO userDAO;
     private final AuditDAO auditDAO;
+    private final String portName;
+    private final AtomicBoolean started = new AtomicBoolean(false);
 
-    public RFIDService(UserDAO userDAO, AuditDAO auditDAO) {
+    @Autowired
+    public RFIDService(UserDAO userDAO, AuditDAO auditDAO,
+                       @Value("${pharmacy.sensors.rfid-port:COM7}") String portName) {
         this.userDAO = userDAO;
         this.auditDAO = auditDAO;
+        this.portName = portName;
     }
 
     public void start() {
+        if (!started.compareAndSet(false, true)) {
+            return;
+        }
         Thread thread = new Thread(() -> {
-            SerialPort port = SerialPort.getCommPort("COM7");
+            SerialPort port = SerialPort.getCommPort(portName);
 
             port.setBaudRate(9600);
             port.setNumDataBits(8);
             port.setNumStopBits(SerialPort.ONE_STOP_BIT);
             port.setParity(SerialPort.NO_PARITY);
-
-            // Set timeout to Semi-Blocking to allow the loop to run smoothly
             port.setComPortTimeouts(SerialPort.TIMEOUT_READ_SEMI_BLOCKING, 0, 0);
 
             if (port.openPort()) {
-                System.out.println("SUCCESS: Listening for RFID on COM7...");
+                System.out.println("SUCCESS: Listening for RFID on " + portName + "...");
 
-                // We use BufferedReader because it's more reliable than Scanner for Serial
                 try (BufferedReader reader = new BufferedReader(new InputStreamReader(port.getInputStream()))) {
                     String line;
                     while ((line = reader.readLine()) != null) {
@@ -48,10 +58,10 @@ public class RFIDService {
                     System.err.println("Serial Read Error: " + e.getMessage());
                 } finally {
                     port.closePort();
-                    System.out.println("Port COM7 closed.");
+                    System.out.println("Port " + portName + " closed.");
                 }
             } else {
-                System.err.println("ERROR: Could not open COM7.");
+                System.err.println("RFID Service: Could not open " + portName + " (reader offline).");
             }
         });
         thread.setDaemon(true);
@@ -60,8 +70,6 @@ public class RFIDService {
 
     private void processScan(String tag) {
         String cleanedTag = tag.replace(" ", "").toUpperCase().trim();
-//        System.out.println("DEBUG: Looking up tag [" + cleanedTag + "]");
-
         User user = userDAO.findByRfidTag(cleanedTag);
 
         if (user != null) {
@@ -74,10 +82,6 @@ public class RFIDService {
 
                 auditDAO.logAction(user.getUserId(), action, details);
                 System.out.println("DATABASE UPDATED: " + details);
-
-                SwingUtilities.invokeLater(() -> {
-                });
-
             } catch (Exception e) {
                 System.err.println("DB ERROR: " + e.getMessage());
             }

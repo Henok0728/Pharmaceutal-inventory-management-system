@@ -1,28 +1,30 @@
 package com.pharmacy.inventory.ui;
 
-import com.pharmacy.inventory.dao.*;
-import com.pharmacy.inventory.service.RFIDService;
+import com.pharmacy.inventory.server.PharmacyServer;
+import com.pharmacy.inventory.service.*;
 import com.pharmacy.inventory.util.UserSession;
-import com.pharmacy.inventory.ui.NotificationManager;
+import jakarta.annotation.PostConstruct;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
-import jakarta.annotation.PostConstruct;
 
 import javax.swing.*;
 import java.awt.*;
 
 @Component
 public class Inventory {
-    @Autowired private ItemDAO itemDAO;
-    @Autowired private BatchDAO batchDAO;
-    @Autowired private SalesDAO salesDAO;
-    @Autowired private SupplierDAO supplierDAO;
-    @Autowired private CustomerDAO customerDAO;
-    @Autowired private UserDAO userDAO;
-    @Autowired private AuditDAO auditDAO;
-    @Autowired private WasteDAO wasteDAO;
-    @Autowired private ReportDAO reportDAO; // Added ReportDAO
-    @Autowired private PurchaseDAO purchaseDAO;
+    @Autowired private ItemService itemService;
+    @Autowired private BatchService batchService;
+    @Autowired private SalesService salesService;
+    @Autowired private SupplierService supplierService;
+    @Autowired private CustomerService customerService;
+    @Autowired private UserService userService;
+    @Autowired private AuditService auditService;
+    @Autowired private WasteService wasteService;
+    @Autowired private ReportService reportService;
+    @Autowired private PurchaseService purchaseService;
+    @Autowired private PharmacyServer pharmacyServer;
+    @Autowired private RFIDService rfidService;
+    @Autowired private EnvironmentService environmentService;
 
     private static BatchDetailsPanel batchDetailView;
     private JFrame frame;
@@ -35,7 +37,6 @@ public class Inventory {
     private StockEntryPanel stockPage;
     private CustomerPanel customerPage;
     private SalesHistoryPanel historyPage;
-    private BatchPanel batchPage;
     private AuditLogPanel auditPage;
     private WastePanel wastePage;
     private UserManagementPanel userManagementPage;
@@ -44,7 +45,6 @@ public class Inventory {
 
     @PostConstruct
     public void init() {
-
         try {
             com.formdev.flatlaf.FlatLightLaf.setup();
 
@@ -54,7 +54,7 @@ public class Inventory {
             UIManager.put("Component.arc", 8);
             UIManager.put("TextComponent.arc", 8);
 
-            // Table Styling (Modern, No Monospaced)
+            // Table Styling
             UIManager.put("Table.font", new Font("Inter", Font.PLAIN, 13));
             UIManager.put("Table.alternateRowColor", new Color(248, 249, 250));
             UIManager.put("Table.rowHeight", 35);
@@ -66,7 +66,6 @@ public class Inventory {
             // Scrollbars
             UIManager.put("ScrollBar.width", 10);
             UIManager.put("ScrollBar.thumbArc", 999);
-
         } catch (Exception e) {
             System.err.println("Failed to initialize FlatLaf");
         }
@@ -75,12 +74,11 @@ public class Inventory {
     }
 
     private void showLogin() {
-        LoginFrame login = new LoginFrame(userDAO, this);
+        LoginFrame login = new LoginFrame(userService, this);
         login.setVisible(true);
     }
 
     public void prepareGUI() {
-
         frame = new JFrame("Pharmacy Management System v1.0");
         frame.setSize(1350, 850);
         frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
@@ -89,42 +87,52 @@ public class Inventory {
         cardLayout = new CardLayout();
         mainContent = new JPanel(cardLayout);
 
-        // Initialize Specialized Panels
-        homePage = new HomePanel(salesDAO, itemDAO, batchDAO);
-        productsPage = new ProductsPanel(itemDAO, auditDAO);
-        SalesPanel salesPage = new SalesPanel(salesDAO, itemDAO, customerDAO, auditDAO);
-        supplierPage = new SupplierPanel(supplierDAO, purchaseDAO);
-        stockPage = new StockEntryPanel(batchDAO, itemDAO, supplierDAO, purchaseDAO, auditDAO);
-        customerPage = new CustomerPanel(customerDAO);
-        historyPage = new SalesHistoryPanel(salesDAO);
-        batchPage = new BatchPanel(batchDAO, supplierDAO, itemDAO);
-        auditPage = new AuditLogPanel(auditDAO);
-        wastePage = new WastePanel(wasteDAO);
-        userManagementPage = new UserManagementPanel(userDAO);
-        reportPage = new ReportPanel(reportDAO);
-        purchaseOrderPage = new PurchaseOrderPanel(purchaseDAO, supplierDAO, itemDAO, auditDAO);
+        String role = UserSession.getUserRole();
+
+        // Initialize Specialized Panels (services only, no direct DAO access)
+        homePage = new HomePanel(salesService, batchService);
+        productsPage = new ProductsPanel(itemService);
+        SalesPanel salesPage = new SalesPanel(salesService, itemService, customerService, pharmacyServer);
+        customerPage = new CustomerPanel(customerService);
 
         JScrollPane homeScroll = new JScrollPane(homePage);
         homeScroll.setBorder(null);
         homeScroll.getVerticalScrollBar().setUnitIncrement(16);
 
-        batchDetailView = new BatchDetailsPanel(batchDAO);
+        batchDetailView = new BatchDetailsPanel(batchService);
 
-        // Add to CardLayout
         mainContent.add(batchDetailView, "BatchDetails");
         mainContent.add(homeScroll, "Home");
-        mainContent.add(userManagementPage, "Manage Users");
         mainContent.add(productsPage, "Products");
         mainContent.add(salesPage, "Sales");
-        mainContent.add(supplierPage, "Suppliers");
-        mainContent.add(stockPage, "Stock");
-        mainContent.add(purchaseOrderPage, "Purchase Orders");
         mainContent.add(customerPage, "Customers");
-        mainContent.add(historyPage, "History");
-        mainContent.add(auditPage, "Audit");
-        mainContent.add(wastePage, "Waste");
-        mainContent.add(reportPage, "Reports");
 
+        // Role-restricted panels: hiding sidebar buttons is only UI convenience;
+        // actual authorization is enforced inside the service layer.
+        if (role.equals("admin")) {
+            userManagementPage = new UserManagementPanel(userService);
+            mainContent.add(userManagementPage, "Manage Users");
+        }
+        if (role.equals("admin") || role.equals("pharmacist") || role.equals("manager")) {
+            supplierPage = new SupplierPanel(supplierService, purchaseService);
+            stockPage = new StockEntryPanel(batchService, supplierService, purchaseService);
+            purchaseOrderPage = new PurchaseOrderPanel(purchaseService, supplierService, itemService);
+            wastePage = new WastePanel(wasteService);
+
+            mainContent.add(supplierPage, "Suppliers");
+            mainContent.add(stockPage, "Stock");
+            mainContent.add(purchaseOrderPage, "Purchase Orders");
+            mainContent.add(wastePage, "Waste");
+        }
+        if (role.equals("admin") || role.equals("manager")) {
+            historyPage = new SalesHistoryPanel(salesService);
+            auditPage = new AuditLogPanel(auditService);
+            reportPage = new ReportPanel(reportService);
+
+            mainContent.add(historyPage, "History");
+            mainContent.add(auditPage, "Audit");
+            mainContent.add(reportPage, "Reports");
+        }
 
         frame.add(createHeader(), BorderLayout.NORTH);
         frame.add(createSidebar(), BorderLayout.WEST);
@@ -134,18 +142,15 @@ public class Inventory {
         frame.setLocationRelativeTo(null);
         frame.setVisible(true);
 
-        // --- WASTE NOTIFICATION LOGIC ---
-        if (!UserSession.getUserRole().equals("cashier")) {
-            Timer timer = new Timer(1500, e -> {
-                NotificationManager.checkExpirations(wasteDAO, frame, UserSession.getCurrentUser().getUserId());
-            });
+        if (!role.equals("cashier")) {
+            Timer timer = new Timer(1500, e ->
+                    NotificationManager.checkExpirations(wasteService, frame));
             timer.setRepeats(false);
             timer.start();
         }
 
-        //
-        RFIDService rfidService = new RFIDService(userDAO, auditDAO);
         rfidService.start();
+        environmentService.start();
     }
 
     private JPanel createHeader() {
@@ -176,7 +181,8 @@ public class Inventory {
 
         addSidebarButton(sidebar, "Home");
 
-        if (role.equals("admin")){
+        // Sidebar visibility is a UI convenience only; authorization is enforced in services.
+        if (role.equals("admin")) {
             addSidebarButton(sidebar, "Manage Users");
         }
 
@@ -202,6 +208,7 @@ public class Inventory {
         logoutBtn.setBackground(new Color(192, 57, 43));
         logoutBtn.setForeground(Color.WHITE);
         logoutBtn.addActionListener(e -> {
+            pharmacyServer.setSalesPanel(null);
             UserSession.logout();
             frame.dispose();
             showLogin();
@@ -223,17 +230,17 @@ public class Inventory {
     }
 
     private void refreshPanelData(String item) {
-        if (item.equals("Home")) homePage.refreshData();
-        if (item.equals("Products")) productsPage.refreshData();
-        if (item.equals("Suppliers")) supplierPage.refreshData();
-        if (item.equals("Stock")) stockPage.refreshData();
-        if (item.equals("Purchase Orders")) purchaseOrderPage.refreshData();
-        if (item.equals("Customers")) customerPage.loadData();
-        if (item.equals("History")) historyPage.refreshData();
-        if (item.equals("Batches")) batchPage.refreshData();
-        if (item.equals("Audit")) auditPage.refreshData();
-        if (item.equals("Waste")) wastePage.refreshData();
-        if (item.equals("Reports")) reportPage.refreshData(); // Integrated refresh logic
+        if (item.equals("Home") && homePage != null) homePage.refreshData();
+        if (item.equals("Manage Users") && userManagementPage != null) userManagementPage.refreshData();
+        if (item.equals("Products") && productsPage != null) productsPage.refreshData();
+        if (item.equals("Suppliers") && supplierPage != null) supplierPage.refreshData();
+        if (item.equals("Stock") && stockPage != null) stockPage.refreshData();
+        if (item.equals("Purchase Orders") && purchaseOrderPage != null) purchaseOrderPage.refreshData();
+        if (item.equals("Customers") && customerPage != null) customerPage.loadData();
+        if (item.equals("History") && historyPage != null) historyPage.refreshData();
+        if (item.equals("Audit") && auditPage != null) auditPage.refreshData();
+        if (item.equals("Waste") && wastePage != null) wastePage.refreshData();
+        if (item.equals("Reports") && reportPage != null) reportPage.refreshData();
     }
 
     public static void showBatchPanel(int itemId, String itemName) {

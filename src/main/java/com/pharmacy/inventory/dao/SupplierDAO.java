@@ -5,7 +5,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Repository;
 
 import javax.sql.DataSource;
-import javax.swing.table.DefaultTableModel;
 import java.sql.*;
 import java.util.ArrayList;
 import java.util.List;
@@ -31,10 +30,6 @@ public class SupplierDAO {
             e.printStackTrace();
         }
         return list;
-    }
-
-    public DefaultTableModel getAllSuppliersModel() {
-        return getSupplierTableModel(getAllSuppliers());
     }
 
     public boolean addSupplier(Supplier s) {
@@ -83,7 +78,7 @@ public class SupplierDAO {
 
     public void linkItemToSupplier(int itemId, int supplierId) {
         String sql = "INSERT INTO item_suppliers (item_id, supplied_id) VALUES (?, ?) " +
-                "ON DUPLICATE KEY UPDATE item_id = item_id"; // Prevents crashes on double-links
+                "ON DUPLICATE KEY UPDATE item_id = item_id";
         try (Connection conn = dataSource.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, itemId);
@@ -93,28 +88,6 @@ public class SupplierDAO {
             e.printStackTrace();
         }
     }
-
-
-    public DefaultTableModel getSupplierTableModel(List<Supplier> suppliers) {
-        String[] columns = {"ID", "Supplier Name", "Contact Person", "Phone", "Email", "Address"};
-        DefaultTableModel model = new DefaultTableModel(columns, 0) {
-            @Override
-            public boolean isCellEditable(int row, int column) { return false; }
-        };
-
-        for (Supplier s : suppliers) {
-            model.addRow(new Object[]{
-                    s.getSupplierId(),
-                    s.getName(),
-                    s.getContact(),
-                    s.getPhoneNumber(),
-                    s.getEmail(),
-                    s.getAddress()
-            });
-        }
-        return model;
-    }
-
 
     private Supplier mapResultSetToSupplier(ResultSet rs) throws SQLException {
         return new Supplier(
@@ -129,7 +102,6 @@ public class SupplierDAO {
         );
     }
 
-
     public int getTotalSuppliersCount() {
         String sql = "SELECT COUNT(*) FROM suppliers";
         try (Connection conn = dataSource.getConnection();
@@ -139,7 +111,6 @@ public class SupplierDAO {
         } catch (SQLException e) { e.printStackTrace(); }
         return 0;
     }
-
 
     public int getActiveSuppliersCount() {
         String sql = "SELECT COUNT(DISTINCT supplied_id) FROM item_suppliers";

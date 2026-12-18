@@ -1,30 +1,39 @@
 package com.pharmacy.inventory.service;
 
 import com.fazecast.jSerialComm.SerialPort;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
+import java.util.concurrent.atomic.AtomicBoolean;
 
+@Service
 public class EnvironmentService {
-    // Static variables for the UI to access
-    private static double warehouseTemp = 0.0;
-    private static double warehouseHum = 0.0;
-    private static double outsideTemp = 0.0;
+    private static volatile double warehouseTemp = 0.0;
+    private static volatile double warehouseHum = 0.0;
+    private static volatile double outsideTemp = 0.0;
+    private static volatile boolean sensorConnected = false;
 
     private final String portName;
+    private final AtomicBoolean started = new AtomicBoolean(false);
 
-    public EnvironmentService(String portName) {
+    public EnvironmentService(@Value("${pharmacy.sensors.env-port:COM8}") String portName) {
         this.portName = portName;
     }
 
     public void start() {
+        if (!started.compareAndSet(false, true)) {
+            return;
+        }
         Thread thread = new Thread(() -> {
             SerialPort port = SerialPort.getCommPort(portName);
             port.setBaudRate(9600);
-            // Using Semi-Blocking to keep the thread alive while waiting for lines
             port.setComPortTimeouts(SerialPort.TIMEOUT_READ_SEMI_BLOCKING, 0, 0);
 
             if (port.openPort()) {
-                System.out.println("✅ Environment Service: Connected to " + portName);
+                sensorConnected = true;
+                System.out.println("Environment Service: Connected to " + portName);
 
                 try (BufferedReader reader = new BufferedReader(new InputStreamReader(port.getInputStream()))) {
                     String line;
@@ -35,12 +44,14 @@ public class EnvironmentService {
                         parseArduinoInput(data);
                     }
                 } catch (Exception e) {
-                    System.err.println("❌ Serial Read Error: " + e.getMessage());
+                    System.err.println("Serial Read Error: " + e.getMessage());
                 } finally {
+                    sensorConnected = false;
                     port.closePort();
                 }
             } else {
-                System.err.println("❌ Error: Could not open " + portName + ". Is it in use?");
+                sensorConnected = false;
+                System.err.println("Environment Service: Could not open " + portName + " (sensor offline).");
             }
         });
         thread.setDaemon(true);
@@ -54,7 +65,6 @@ public class EnvironmentService {
             } else if (data.startsWith("HUM:")) {
                 warehouseHum = Double.parseDouble(data.substring(4));
             } else {
-                // If it's a raw number (from your outTemp class)
                 outsideTemp = Double.parseDouble(data);
             }
         } catch (NumberFormatException e) {
@@ -62,12 +72,11 @@ public class EnvironmentService {
         }
     }
 
-    // Getters for the HomePanel
+    public static boolean isSensorConnected() { return sensorConnected; }
     public static double getWarehouseTemp() { return warehouseTemp; }
     public static double getWarehouseHum() { return warehouseHum; }
     public static double getOutsideTemp() { return outsideTemp; }
 
-    // Convenience aliases
     public static double getTemp() { return warehouseTemp; }
     public static double getHum() { return warehouseHum; }
 }
